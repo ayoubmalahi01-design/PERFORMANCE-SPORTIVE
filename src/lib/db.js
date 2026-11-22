@@ -9,13 +9,13 @@ import {
   TEST_KEYS,
   STRENGTH_KEYS,
   ALL_TEST_KEYS,
-  SUR20_MARKS,
   activeBarmeFor,
   activeSur20BarmeFor,
   barmeById,
   blankSur20Levels,
   computeBmi,
   hooperTotal,
+  marksForScale,
   navetteMetrics,
   parseNumber,
   performanceFromResults,
@@ -117,7 +117,8 @@ export async function hashPassword(password, salt) {
  * Additive, non-destructive shape migration for local demo databases.
  * Existing historical records are never removed or recalculated.
  */
-export function normalizeDB(db) {
+export function normalizeDB(db, options = {}) {
+  const { allowBootstrapDefaults = true } = options || {}
   if (!db || !Array.isArray(db.institutions)) return db
   db.trainingYears = Array.isArray(db.trainingYears) ? db.trainingYears : []
   db.sur20Barmes = Array.isArray(db.sur20Barmes) ? db.sur20Barmes : []
@@ -163,42 +164,44 @@ export function normalizeDB(db) {
   }
 
   for (const institution of db.institutions) {
-    let activeYear = db.trainingYears.find(
-      year => year.institutionId === institution.id && year.status === 'active' && !year.archived
-    )
-    if (!activeYear) {
-      const label = `${new Date().getFullYear()}-${new Date().getFullYear() + 1}`
-      activeYear = {
-        id: uid('year'),
-        institutionId: institution.id,
-        label,
-        startDate: `${new Date().getFullYear()}-09-01`,
-        endDate: `${new Date().getFullYear() + 1}-08-31`,
-        status: 'active',
-        archived: false,
-        createdAt: nowISO()
-      }
-      db.trainingYears.push(activeYear)
-    }
-    for (const gender of ['male', 'female']) {
-      const hasConfig = db.sur20Barmes.some(
-        barme => barme.institutionId === institution.id && barme.gender === gender
+    if (allowBootstrapDefaults) {
+      let activeYear = db.trainingYears.find(
+        year => year.institutionId === institution.id && year.status === 'active' && !year.archived
       )
-      if (!hasConfig) {
-        db.sur20Barmes.push({
-          id: uid('sur20'),
+      if (!activeYear) {
+        const label = `${new Date().getFullYear()}-${new Date().getFullYear() + 1}`
+        activeYear = {
+          id: uid('year'),
           institutionId: institution.id,
-          gender,
-          version: 1,
-          label: `${gender === 'male' ? 'Masculin' : 'Féminin'} — BARÈME SUR 20 (brouillon)`,
-          levels: blankSur20Levels(),
-          active: false,
+          label,
+          startDate: `${new Date().getFullYear()}-09-01`,
+          endDate: `${new Date().getFullYear() + 1}-08-31`,
+          status: 'active',
           archived: false,
-          warnings: validateSur20Barme({ levels: blankSur20Levels(), gender }).warnings,
-          createdAt: nowISO(),
-          createdBy: 'system',
-          system: 'sur20'
-        })
+          createdAt: nowISO()
+        }
+        db.trainingYears.push(activeYear)
+      }
+      for (const gender of ['male', 'female']) {
+        const hasConfig = db.sur20Barmes.some(
+          barme => barme.institutionId === institution.id && barme.gender === gender
+        )
+        if (!hasConfig) {
+          db.sur20Barmes.push({
+            id: uid('sur20'),
+            institutionId: institution.id,
+            gender,
+            version: 1,
+            label: `${gender === 'male' ? 'Masculin' : 'Féminin'} — BARÈME SUR 20 (brouillon)`,
+            levels: blankSur20Levels(),
+            active: false,
+            archived: false,
+            warnings: validateSur20Barme({ levels: blankSur20Levels(), gender }).warnings,
+            createdAt: nowISO(),
+            createdBy: 'system',
+            system: 'sur20'
+          })
+        }
       }
     }
     for (const definition of (db.tests || []).filter(item => item.institutionId === institution.id)) {
@@ -1378,6 +1381,106 @@ export function addStudent(db, actor, data) {
   return { ok: true, student }
 }
 
+function validIsoBirthDate(value) {
+  if (!value) return true
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value))) return false
+  const date = new Date(`${value}T00:00:00Z`)
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
+}
+
+/**
+ * Import a batch of already-previewed students. Every row is re-validated
+ * against the current database; duplicates are reported and skipped, never
+ * overwritten. Only valid rows are inserted, and each insertion is audited.
+ */
+export function importStudents(db, actor, data = {}) {
+  if (!can(actor, 'students.write')) return { ok: false, error: 'forbidden' }
+  const institutionId = assertInstitutionAccess(actor, data.institutionId || actor.institutionId)
+  if (!institutionId) return { ok: false, error: 'forbidden' }
+  const rows = Array.isArray(data.rows) ? data.rows : []
+  if (rows.length === 0) return { ok: false, error: 'empty' }
+  const activeYearId = db.trainingYears.find(
+    year => year.institutionId === institutionId && year.status === 'active' && !year.archived
+  )?.id || null
+  const existingCodes = new Set(
+    db.students
+      .filter(student => student.institutionId === institutionId && student.status !== 'archived')
+      .map(student => String(student.code || '').toLowerCase())
+  )
+  const results = []
+  const importedIds = []
+  let imported = 0
+  let rejected = 0
+  let duplicates = 0
+
+  rows.forEach((row, index) => {
+    const code = normalizeCode(row.code)
+    const firstNameAr = String(row.firstNameAr || '').trim()
+    const lastNameAr = String(row.lastNameAr || '').trim()
+    const firstNameFr = String(row.firstNameFr || '').trim()
+    const lastNameFr = String(row.lastNameFr || '').trim()
+    const section = sectionById(db, row.sectionId)
+    const errors = []
+    if (!code) errors.push('required_code')
+    if (!firstNameAr) errors.push('required_first_name_ar')
+    if (!lastNameAr) errors.push('required_last_name_ar')
+    if (!firstNameFr) errors.push('required_first_name_fr')
+    if (!lastNameFr) errors.push('required_last_name_fr')
+    if (!['male', 'female'].includes(row.gender)) errors.push('invalid_gender')
+    if (!section || section.institutionId !== institutionId) errors.push('unknown_section')
+    if (!validIsoBirthDate(row.birthDate)) errors.push('invalid_birth_date')
+
+    if (code && existingCodes.has(code.toLowerCase())) {
+      duplicates += 1
+      results.push({ index, code, status: 'duplicate', error: 'duplicate_existing' })
+      return
+    }
+    if (errors.length > 0) {
+      rejected += 1
+      results.push({ index, code, status: 'rejected', errors })
+      return
+    }
+
+    const student = {
+      id: uid('st'),
+      institutionId,
+      sectionId: section.id,
+      code,
+      firstNameAr,
+      lastNameAr,
+      firstNameFr,
+      lastNameFr,
+      gender: row.gender,
+      birthDate: row.birthDate || null,
+      trainingYearId: activeYearId,
+      status: 'active',
+      createdAt: nowISO(),
+      source: 'xlsx_import'
+    }
+    db.students.push(student)
+    existingCodes.add(code.toLowerCase())
+    imported += 1
+    importedIds.push(student.id)
+    pushAudit(db, actor, {
+      institutionId,
+      action: 'import',
+      entity: 'student',
+      entityId: student.id,
+      newValue: student
+    })
+    results.push({ index, code, status: 'imported', studentId: student.id })
+  })
+
+  pushAudit(db, actor, {
+    institutionId,
+    action: 'import_students',
+    entity: 'student',
+    oldValue: { attempted: rows.length },
+    newValue: { imported, rejected, duplicates, importedIds }
+  })
+  return { ok: true, imported, rejected, duplicates, results }
+}
+
 export function updateStudent(db, actor, studentId, data) {
   if (!can(actor, 'students.write')) return { ok: false, error: 'forbidden' }
   const student = studentById(db, studentId)
@@ -1454,6 +1557,22 @@ export function updateTestDefinition(db, actor, testId, data) {
   return { ok: true, test }
 }
 
+function resultConflictSummary(result) {
+  if (!result) return null
+  return {
+    id: result.id,
+    raw: result.raw,
+    score: result.score,
+    mark: result.mark,
+    unit: result.unit,
+    date: result.date,
+    status: result.status || (result.excluded ? 'exempt' : 'performed'),
+    excluded: Boolean(result.excluded),
+    recordedAt: result.recordedAt || null,
+    recordedByName: result.recordedByName || null
+  }
+}
+
 export function addResult(db, actor, data) {
   if (!can(actor, 'results.write')) return { ok: false, error: 'forbidden' }
   const institutionId = assertInstitutionAccess(actor, data.institutionId)
@@ -1482,6 +1601,23 @@ export function addResult(db, actor, data) {
   const existing = db.results.find(
     r => r.studentId === student.id && r.testKey === data.testKey && r.date === date
   )
+  // Replacing an official result is never silent. The caller must explicitly
+  // confirm after seeing the previous and the incoming values.
+  if (existing && data.overwrite !== true) {
+    return {
+      ok: false,
+      error: 'exists',
+      existing: resultConflictSummary(existing),
+      incoming: {
+        raw,
+        score: scored.score,
+        mark: scored.mark,
+        unit: scored.unit,
+        date,
+        status: RESULT_STATUSES.includes(data.status) ? data.status : 'performed'
+      }
+    }
+  }
   const shuttles = data.shuttles === undefined
     ? (existing?.navette?.shuttles ?? null)
     : parseNumber(data.shuttles)
@@ -1628,14 +1764,49 @@ export function bulkSaveResults(db, actor, payload = {}) {
       : parseNumber(row.shuttles)
     // Bulk entry must never silently reactivate an excluded result.
     const excluded = Boolean(existing?.excluded) || Boolean(row.excluded)
-    prepared.push({ student, raw, scored, barme, shuttles, excluded })
+    prepared.push({ student, raw, scored, barme, shuttles, excluded, existing })
   }
 
+  const conflicts = prepared
+    .filter(item => item.existing)
+    .map(item => ({
+      studentId: item.student.id,
+      studentName: studentName(item.student, 'fr'),
+      testKey,
+      date,
+      existing: resultConflictSummary(item.existing),
+      incoming: {
+        raw: item.raw,
+        score: item.scored.score,
+        mark: item.scored.mark,
+        unit: item.scored.unit,
+        status: 'performed'
+      }
+    }))
+  if (conflicts.length > 0 && payload.overwrite !== true) {
+    return {
+      ok: false,
+      error: 'conflicts',
+      conflicts,
+      prepared: prepared.length,
+      failures
+    }
+  }
+
+  const overwrites = []
   for (const item of prepared) {
     const { student, raw, scored, barme } = item
     const existing = db.results.find(
       result => result.studentId === student.id && result.testKey === testKey && result.date === date
     )
+    if (existing) {
+      overwrites.push({
+        studentId: student.id,
+        resultId: existing.id,
+        oldValue: resultConflictSummary(existing),
+        newValue: { raw, score: scored.score, mark: scored.mark, unit: scored.unit }
+      })
+    }
     const record = {
       id: existing ? existing.id : uid('res'),
       institutionId,
@@ -1679,9 +1850,9 @@ export function bulkSaveResults(db, actor, payload = {}) {
     entity: 'test_result',
     entityId: resolvedTrainingYearId,
     oldValue: { attempted: rows.length, sectionId, testKey, date },
-    newValue: { saved: successes.length, failed: failures.length, successes, failures }
+    newValue: { saved: successes.length, failed: failures.length, successes, failures, overwrites }
   })
-  return { ok: true, saved: successes.length, failed: failures.length, successes, failures }
+  return { ok: true, saved: successes.length, failed: failures.length, successes, failures, overwrites }
 }
 
 // ---------------------------------------------------------------------------
@@ -1837,9 +2008,10 @@ function detectSur20Header(cell) {
   return null
 }
 
-export function parseSur20Text(text, gender) {
+export function parseSur20Text(text, gender, scale = 'integer') {
   const lines = String(text || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean)
-  const levels = blankSur20Levels()
+  const levels = blankSur20Levels(scale)
+  const marks = marksForScale(scale)
   const warnings = []
   if (lines.length === 0) return { levels, warnings: ['empty'] }
   const split = line => (line.includes('\t') ? line.split('\t') : line.includes(';') ? line.split(';') : line.split(','))
@@ -1879,8 +2051,8 @@ export function parseSur20Text(text, gender) {
   }
 
   const dataLines = lines.slice(start)
-  if (dataLines.length !== 21) warnings.push(`expected_21_rows:${dataLines.length}`)
-  for (let index = 0; index < Math.min(dataLines.length, 21); index += 1) {
+  if (dataLines.length !== marks.length) warnings.push(`expected_${marks.length}_rows:${dataLines.length}`)
+  for (let index = 0; index < Math.min(dataLines.length, marks.length); index += 1) {
     const cells = split(dataLines[index])
     for (let column = 0; column < order.length; column += 1) {
       const testKey = order[column]
@@ -1889,10 +2061,10 @@ export function parseSur20Text(text, gender) {
       if (cell === '') continue
       const value = parseNumber(cell)
       if (value === null) warnings.push(`ambiguous:row_${index + 1}:col_${cellIndex + 1}:${testKey}:${cell}`)
-      else levels[testKey][index] = value
+      else levels[testKey][marks[index]] = value
     }
   }
-  const candidate = { levels, gender }
+  const candidate = { levels, gender, scale }
   const validation = validateSur20Barme(candidate)
   return { levels, warnings: [...new Set([...warnings, ...validation.warnings])] }
 }
@@ -1906,20 +2078,22 @@ export function saveSur20Barme(db, actor, data = {}, override = null) {
     ? (db.sur20Barmes || []).find(barme => barme.id === data.barmeId && barme.institutionId === institutionId)
     : listSur20Barmes(db, institutionId, data.gender)[0]
   const version = listSur20Barmes(db, institutionId, data.gender).reduce((max, barme) => Math.max(max, barme.version || 0), 0) + 1
-  const levels = blankSur20Levels()
+  const scale = data.scale === 'quarter' ? 'quarter' : 'integer'
+  const levels = blankSur20Levels(scale)
   for (const testKey of ALL_TEST_KEYS) {
-    for (const mark of SUR20_MARKS) {
+    for (const mark of marksForScale(scale)) {
       const value = data.levels?.[testKey]?.[mark]
       if (value !== null && value !== undefined && value !== '') levels[testKey][mark] = parseNumber(value)
     }
   }
-  const candidate = { levels, gender: data.gender, institutionId, version }
+  const candidate = { levels, gender: data.gender, institutionId, version, scale }
   const validation = validateSur20Barme(candidate)
   const barme = {
     id: uid('sur20'),
     institutionId,
     gender: data.gender,
     version,
+    scale,
     label: String(data.label || '').trim() || `BARÈME SUR 20 v${version}`,
     levels,
     active: false,
@@ -2002,8 +2176,10 @@ export function removeAmbiguousBarmeValues(db, actor, { institutionId = null, ba
         addCell(parts[1], Number(parts[2]))
       } else if (parts[0] === 'contradictory') {
         // Both values in the contradictory pair are ambiguous; remove both.
-        addCell(parts[1], Number(parts[2]) - 1)
-        addCell(parts[1], Number(parts[2]))
+        const mark = Number(parts[2])
+        const step = barme.scale === 'quarter' ? 0.25 : 1
+        addCell(parts[1], Number((mark - step).toFixed(2)))
+        addCell(parts[1], mark)
       }
     }
     for (const cell of cells.values()) {
@@ -2023,7 +2199,7 @@ export function removeAmbiguousBarmeValues(db, actor, { institutionId = null, ba
       const assigned = parseNumber(row.assigned)
       const rawAssigned = row.assigned
       if (rawAssigned !== null && rawAssigned !== undefined && rawAssigned !== '' &&
-          (assigned === null || assigned < 0 || assigned > 20 || !Number.isInteger(assigned))) {
+          (assigned === null || assigned < 0 || assigned > 20)) {
         removed.push({ system: 'legacy', barmeId: barme.id, version: barme.version, gender: barme.gender, rowRaw: { ...row }, value: rawAssigned, reason: 'invalid_assigned_score' })
         row.assigned = null
       }

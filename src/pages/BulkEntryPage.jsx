@@ -1,10 +1,10 @@
 import React, { useMemo, useRef, useState } from 'react'
 import {
-  ClipboardPaste, FileSpreadsheet, Lock, Save, ShieldCheck, Table2
+  AlertTriangle, ClipboardPaste, FileSpreadsheet, Lock, Save, ShieldCheck, Table2
 } from 'lucide-react'
 import { useApp } from '../context/AppContext.jsx'
 import {
-  activeSur20BarmeFor, parseNumber, scoreFromSur20, sur20Unit, todayISO
+  activeSur20BarmeFor, formatScore, parseNumber, scoreFromSur20, sur20Unit, todayISO
 } from '../lib/calc.js'
 import {
   bulkSaveResults, listStudents, listTrainingYears, RESULT_STATUSES, sectionName,
@@ -12,7 +12,7 @@ import {
 } from '../lib/db.js'
 import { testLabel } from '../lib/reports.js'
 import {
-  Badge, Button, Card, Empty, Field, InlineNote, Input, PageHeader, Select
+  Badge, Button, Card, Empty, Field, InlineNote, Input, Modal, PageHeader, Select
 } from '../components/ui.jsx'
 
 function splitLine(line) {
@@ -68,6 +68,7 @@ export default function BulkEntryPage() {
   const [report, setReport] = useState(null)
   const [statusReport, setStatusReport] = useState(null)
   const [saving, setSaving] = useState(false)
+  const [conflicts, setConflicts] = useState(null)
   const inputs = useRef({})
 
   const effectiveYearId = years.some(year => year.id === yearId)
@@ -183,7 +184,7 @@ export default function BulkEntryPage() {
     toast(t('bulk.pasteApplied'))
   }
 
-  const save = async () => {
+  const save = async (overwrite = false) => {
     if (!canEdit || validCount === 0) return
     setSaving(true)
     const rows = eligible
@@ -209,16 +210,27 @@ export default function BulkEntryPage() {
       sectionId: sectionId || null,
       testKey,
       date,
-      rows
+      rows,
+      overwrite
     }))
     setSaving(false)
     if (!result.ok) {
+      if (result.error === 'conflicts') {
+        setConflicts(result)
+        return
+      }
       toast(errorLabel(result.error, t), 'error')
       return
     }
+    setConflicts(null)
     setReport(result)
     setStatusReport(null)
-    toast(t('bulk.savedCount', { count: result.saved }), result.failed ? 'info' : 'success')
+    toast(
+      result.overwrites?.length
+        ? t('bulk.overwriteDone', { count: result.overwrites.length })
+        : t('bulk.savedCount', { count: result.saved }),
+      result.failed ? 'info' : 'success'
+    )
   }
 
   const saveStatuses = async () => {
@@ -257,6 +269,7 @@ export default function BulkEntryPage() {
     setStatusReason('')
     setReport(null)
     setStatusReport(null)
+    setConflicts(null)
   }
 
   if (!canEdit) {
@@ -315,7 +328,7 @@ export default function BulkEntryPage() {
         subtitle={t('bulk.pasteHint')}
         actions={
           <div className="row-actions">
-            <Button icon={Save} onClick={save} disabled={!canEdit || !effectiveYearId || validCount === 0 || saving}>
+            <Button icon={Save} onClick={() => save(false)} disabled={!canEdit || !effectiveYearId || validCount === 0 || saving}>
               {t('bulk.save', { count: validCount })}
             </Button>
             <Button variant="soft" icon={ShieldCheck} onClick={saveStatuses} disabled={!canEdit || !effectiveYearId || selectedStatusRows.length === 0 || saving}>
@@ -432,7 +445,11 @@ export default function BulkEntryPage() {
           <div className="inline-summary">
             <span>{t('bulk.savedRows')}: <strong>{report.saved}</strong></span>
             <span>{t('bulk.failedRows')}: <strong>{report.failed}</strong></span>
+            <span>{t('bulk.overwrites')}: <strong>{report.overwrites?.length || 0}</strong></span>
           </div>
+          {report.overwrites?.length ? (
+            <InlineNote tone="warning">{t('bulk.overwriteDone', { count: report.overwrites.length })}</InlineNote>
+          ) : null}
           {report.failures.length > 0 ? (
             <div className="table-wrap">
               <table className="data-table compact">
@@ -477,6 +494,59 @@ export default function BulkEntryPage() {
           </div>
         )}
       </Card>
+
+      <Modal
+        open={Boolean(conflicts)}
+        title={t('bulk.conflictsTitle')}
+        onClose={() => setConflicts(null)}
+        wide
+        footer={(
+          <>
+            <Button variant="ghost" onClick={() => setConflicts(null)}>{t('common.cancel')}</Button>
+            <Button variant="warning" icon={AlertTriangle} onClick={() => save(true)} disabled={saving}>
+              {t('bulk.conflictsConfirm', { count: conflicts?.conflicts?.length || 0 })}
+            </Button>
+          </>
+        )}
+      >
+        {conflicts ? (
+          <div className="form-stack">
+            <InlineNote tone="warning"><AlertTriangle size={16} /> {t('bulk.conflictsBody')}</InlineNote>
+            <div className="inline-summary">
+              <span>{t('bulk.conflictsCount')}: <strong>{conflicts.conflicts.length}</strong></span>
+              <span>{t('bulk.savedRows')}: <strong>{conflicts.prepared - conflicts.conflicts.length}</strong></span>
+              <span>{t('bulk.failedRows')}: <strong>{conflicts.failures?.length || 0}</strong></span>
+            </div>
+            <div className="table-wrap">
+              <table className="data-table compact">
+                <thead>
+                  <tr>
+                    <th>{t('common.name')}</th>
+                    <th>{t('tests.overwriteExisting')}</th>
+                    <th>{t('tests.overwriteIncoming')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {conflicts.conflicts.map((conflict, index) => {
+                    const student = allStudents.find(item => item.id === conflict.studentId)
+                    return (
+                      <tr key={`${conflict.studentId}-${index}`}>
+                        <td>{student ? studentName(student, lang) : conflict.studentName}</td>
+                        <td>
+                          {conflict.existing?.raw ?? '—'} → {formatScore(conflict.existing?.score)} /20
+                        </td>
+                        <td>
+                          {conflict.incoming?.raw ?? '—'} → {formatScore(conflict.incoming?.score)} /20
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ) : null}
+      </Modal>
     </div>
   )
 }

@@ -3,6 +3,13 @@
 // not renamed text or Base64 blobs. JSZip writes the container.
 
 import JSZip from 'jszip'
+import { PDFDocument, PDFName, PDFString, rgb } from 'pdf-lib'
+import {
+  drawTextBox,
+  embedTextFont,
+  findMissingCharacters,
+  layoutText
+} from 'pdf-lib-arabic'
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
@@ -330,251 +337,359 @@ export async function buildDocx(doc) {
 }
 
 // ---------------------------------------------------------------------------
-// PDF (dependency-free image-XObject writer + browser canvas rasterisation)
+// PDF — selectable, searchable vector text.
+//
+// pdf-lib writes the glyphs as text (with ToUnicode maps) instead of flattening
+// pages to images. pdf-lib-arabic performs Unicode bidi resolution and Arabic
+// shaping, and the bundled Cairo fonts cover both Arabic and Latin script.
 // ---------------------------------------------------------------------------
 
-function pdfTextString(text) {
-  // PDF literal strings are UTF-16BE hex strings so Arabic metadata survives.
-  const value = String(text === null || text === undefined ? '' : text)
-  let hex = 'FEFF'
-  for (let index = 0; index < value.length; index += 1) {
-    hex += value.charCodeAt(index).toString(16).padStart(4, '0').toUpperCase()
-  }
-  return `<${hex}>`
+const PDF_MARGIN = 44
+const PDF_CONTENT_BOTTOM = 58
+const PDF_FOOTER_Y = 30
+const FONT_FILES = { regular: 'Cairo_400Regular.ttf', bold: 'Cairo_700Bold.ttf' }
+
+const PDF_COLORS = {
+  ink: rgb(0.11, 0.16, 0.14),
+  green: rgb(0.07, 0.29, 0.23),
+  muted: rgb(0.42, 0.45, 0.43),
+  header: rgb(0.91, 0.95, 0.92),
+  line: rgb(0.74, 0.79, 0.76)
 }
 
-function pdfImageBytes(page) {
-  const source = page && page.jpeg ? page.jpeg : page && page.bytes ? page.bytes : page
-  if (source instanceof Uint8Array) return source
-  if (source && typeof source.byteLength === 'number') return new Uint8Array(source)
-  throw new Error('PDF page must contain JPEG image bytes')
+let fontBytesCache = null
+
+async function loadFontFile(name) {
+  const file = FONT_FILES[name]
+  if (typeof window !== 'undefined' && typeof fetch === 'function') {
+    const base = (typeof document !== 'undefined' && document.baseURI) || window.location.href
+    const response = await fetch(new URL(`fonts/${file}`, base).href)
+    if (!response.ok) throw new Error(`font_load_failed:${name}`)
+    return new Uint8Array(await response.arrayBuffer())
+  }
+  // Node (the test suite) has no window. Read the same public asset from disk
+  // using runtime builtins so browser bundlers never see a node: import.
+  const nodeFs = process.getBuiltinModule('fs/promises')
+  const nodePath = process.getBuiltinModule('path')
+  const nodeUrl = process.getBuiltinModule('url')
+  const root = nodePath.join(
+    nodePath.dirname(nodeUrl.fileURLToPath(import.meta.url)), '..', '..', 'public', 'fonts'
+  )
+  return new Uint8Array(await nodeFs.readFile(nodePath.join(root, file)))
 }
 
-/**
- * Build a real PDF 1.4 document. Each supplied JPEG is embedded as a
- * DCTDecode image XObject drawn on its own A4 page. No library is required.
- *
- * @param {Array<{jpeg:Uint8Array, width?:number, height?:number}>} pages
- * @param {string} title
- * @returns {Uint8Array}
- */
-export function buildPdf(pages, title = '') {
-  const list = (Array.isArray(pages) ? pages : [pages]).filter(Boolean)
-  if (list.length === 0) throw new Error('PDF requires at least one page')
-
-  const encoder = new TextEncoder()
-  const chunks = []
-  let totalLength = 0
-  const push = part => {
-    const bytes = typeof part === 'string' ? encoder.encode(part) : part
-    chunks.push(bytes)
-    totalLength += bytes.length
+async function getFontBytes() {
+  if (!fontBytesCache) {
+    const [regular, bold] = await Promise.all([loadFontFile('regular'), loadFontFile('bold')])
+    fontBytesCache = { regular, bold }
   }
-  const offsets = [0]
-  const writeObject = (id, parts) => {
-    offsets.push(totalLength)
-    push(`${id} 0 obj\n`)
-    for (const part of parts) push(part)
-    push('\nendobj\n')
-  }
-
-  // Binary comment marks the file as binary and keeps readers off 7-bit paths.
-  push(Uint8Array.from([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a, 0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a]))
-
-  const count = list.length
-  const kids = Array.from({ length: count }, (_, index) => `${3 + 2 * index} 0 R`).join(' ')
-  writeObject(1, ['<< /Type /Catalog /Pages 2 0 R >>'])
-  writeObject(2, [`<< /Type /Pages /Count ${count} /Kids [${kids}] >>`])
-
-  const metrics = []
-  list.forEach((page, index) => {
-    const jpeg = pdfImageBytes(page)
-    if (!jpeg.length) throw new Error('PDF page image is empty')
-    const width = Math.max(1, Math.round(Number(page && page.width) || 1))
-    const height = Math.max(1, Math.round(Number(page && page.height) || 1))
-    metrics.push({ width, height })
-    const pageId = 3 + 2 * index
-    const imageId = 4 + 2 * index
-    const pageDict = [
-      '<< /Type /Page /Parent 2 0 R',
-      `/MediaBox [0 0 ${PDF_PAGE_WIDTH} ${PDF_PAGE_HEIGHT}]`,
-      '/Resources << /ProcSet [/PDF /ImageC] /XObject << /Im1 ' + imageId + ' 0 R >> >>',
-      `/Contents ${3 + 2 * count + index} 0 R >>`
-    ].join(' ')
-    writeObject(pageId, [pageDict])
-    const imageDict = [
-      '<< /Type /XObject /Subtype /Image',
-      `/Width ${width} /Height ${height}`,
-      '/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode',
-      `/Length ${jpeg.length} >>\nstream\n`
-    ].join(' ')
-    writeObject(imageId, [imageDict, jpeg, '\nendstream'])
-  })
-
-  metrics.forEach((size, index) => {
-    const contentId = 3 + 2 * count + index
-    const scale = Math.min(PDF_PAGE_WIDTH / size.width, PDF_PAGE_HEIGHT / size.height)
-    const drawWidth = size.width * scale
-    const drawHeight = size.height * scale
-    const x = (PDF_PAGE_WIDTH - drawWidth) / 2
-    const y = (PDF_PAGE_HEIGHT - drawHeight) / 2
-    const stream = `q\n${drawWidth.toFixed(2)} 0 0 ${drawHeight.toFixed(2)} ${x.toFixed(2)} ${y.toFixed(2)} cm\n/Im1 Do\nQ\n`
-    const body = `<< /Length ${encoder.encode(stream).length} >>\nstream\n${stream}endstream`
-    writeObject(contentId, [body])
-  })
-
-  const infoId = 3 + 3 * count
-  writeObject(infoId, [
-    `<< /Title ${pdfTextString(title)} /Producer ${pdfTextString('Performance Sportive')} >>`
-  ])
-
-  const xrefOffset = totalLength
-  push(`xref\n0 ${infoId + 1}\n0000000000 65535 f \n`)
-  for (let id = 1; id <= infoId; id += 1) {
-    push(`${String(offsets[id]).padStart(10, '0')} 00000 n \n`)
-  }
-  push(`trailer\n<< /Size ${infoId + 1} /Root 1 0 R /Info ${infoId} 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`)
-
-  const output = new Uint8Array(totalLength)
-  let cursor = 0
-  for (const chunk of chunks) {
-    output.set(chunk, cursor)
-    cursor += chunk.length
-  }
-  return output
+  return fontBytesCache
 }
 
-/**
- * Rasterise report blocks to JPEG pages with a browser canvas. Text direction
- * and alignment follow the report language so Arabic pages render RTL.
- * This step is browser-only; `buildPdf` itself is pure and Node-testable.
- */
-export function renderPdfPages(blocks, options = {}) {
-  if (typeof document === 'undefined' || typeof window === 'undefined') {
-    throw new Error('PDF page rendering requires a browser canvas')
-  }
-  const rtl = options.rtl !== undefined ? options.rtl : options.lang === 'ar'
-  const width = 1240
-  const height = 1754
-  const margin = 72
-  const fontFamily = '"Noto Naskh Arabic", "Segoe UI", Tahoma, Arial, sans-serif'
-
-  let canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
-  let ctx = canvas.getContext('2d')
-  if (!ctx) throw new Error('Could not create a 2D canvas for PDF rendering')
-  const pages = []
-  let y = margin
-
-  const resetPage = () => {
-    canvas = document.createElement('canvas')
-    canvas.width = width
-    canvas.height = height
-    ctx = canvas.getContext('2d')
-    y = margin
-  }
-  const snapshot = () => {
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.9)
-    const base64 = String(dataUrl).split(',')[1] || ''
-    const binary = atob(base64)
+function pdfDataUrlBytes(dataUrl) {
+  const comma = String(dataUrl).indexOf(',')
+  if (comma < 0) throw new Error('data_url_invalid')
+  const body = String(dataUrl).slice(comma + 1)
+  if (typeof atob === 'function') {
+    const binary = atob(body)
     const bytes = new Uint8Array(binary.length)
-    for (let index = 0; index < binary.length; index += 1) {
-      bytes[index] = binary.charCodeAt(index)
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
+    return bytes
+  }
+  return new Uint8Array(Buffer.from(body, 'base64'))
+}
+
+function cleanPdfText(value) {
+  return String(value === null || value === undefined ? '' : value)
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+}
+
+/** Replace characters the Cairo font cannot encode so drawing never throws. */
+function supportedText(layoutFont, value) {
+  const text = cleanPdfText(value)
+  if (!text) return ''
+  const missing = findMissingCharacters(layoutFont, text)
+  if (!missing.length) return text
+  const unsupported = new Set(missing)
+  return Array.from(text).map(char => (unsupported.has(char) ? ' ' : char)).join('')
+}
+
+function measureText(layoutFont, value, width, size, direction, lineHeight = 1.35) {
+  const text = supportedText(layoutFont, value)
+  if (!text) return { text: '', height: size * lineHeight, lineHeight }
+  const layout = layoutText(layoutFont, text, {
+    size,
+    maxWidth: Math.max(20, width),
+    direction,
+    lineHeight
+  })
+  return { text, height: layout.height, lineHeight: layout.lineHeight }
+}
+
+async function embedLogoImage(doc, source) {
+  if (!source) return null
+  try {
+    if (/^data:image\//i.test(source)) {
+      const bytes = pdfDataUrlBytes(source)
+      return /jpe?g/i.test(source.slice(0, 40))
+        ? await doc.embedJpg(bytes)
+        : await doc.embedPng(bytes)
     }
-    pages.push({ jpeg: bytes, width, height })
-  }
-  const ensureSpace = needed => {
-    if (y + needed > height - margin) {
-      snapshot()
-      resetPage()
+    if (/^https?:\/\//i.test(source) && typeof fetch === 'function') {
+      const response = await fetch(source)
+      if (!response.ok) return null
+      const bytes = new Uint8Array(await response.arrayBuffer())
+      const type = response.headers.get('content-type') || ''
+      return /jpe?g/i.test(type) ? await doc.embedJpg(bytes) : await doc.embedPng(bytes)
     }
+  } catch {
+    return null
   }
-  const applyTextStyle = (size, bold, color) => {
-    ctx.font = `${bold ? '700 ' : ''}${size}px ${fontFamily}`
-    ctx.direction = rtl ? 'rtl' : 'ltr'
-    ctx.textAlign = rtl ? 'right' : 'left'
-    ctx.textBaseline = 'top'
-    ctx.fillStyle = color
+  return null
+}
+
+/**
+ * Build a real, text-based PDF from report blocks.
+ *
+ * @param {{title?:string, subtitle?:string, blocks?:Array<object>, lang?:string,
+ *          rtl?:boolean, logoDataUrl?:string, generatedAt?:string}|Array<object>} input
+ * @returns {Promise<Uint8Array>}
+ */
+export async function buildTextPdf(input = {}, options = {}) {
+  const isDocument = input && !Array.isArray(input) && Array.isArray(input.blocks)
+  const doc = isDocument ? input : {
+    title: options.title || '',
+    subtitle: options.subtitle || '',
+    blocks: Array.isArray(input) ? input : [],
+    lang: options.lang,
+    rtl: options.rtl,
+    logoDataUrl: options.logoDataUrl,
+    generatedAt: options.generatedAt
   }
-  const wrapLines = (text, size, maxWidth) => {
-    applyTextStyle(size, false, '#1b2a24')
-    const words = String(text === null || text === undefined ? '' : text).split(/\s+/).filter(Boolean)
-    if (words.length === 0) return ['']
-    const lines = []
-    let current = ''
-    for (const word of words) {
-      const candidate = current ? `${current} ${word}` : word
-      if (!current || ctx.measureText(candidate).width <= maxWidth) current = candidate
-      else {
-        lines.push(current)
-        current = word
-      }
-    }
-    if (current) lines.push(current)
-    return lines
+  const blocks = doc.blocks || []
+  const lang = String(doc.lang || options.lang || 'fr').toLowerCase()
+  const rtl = doc.rtl !== undefined && doc.rtl !== null
+    ? Boolean(doc.rtl)
+    : (options.rtl !== undefined && options.rtl !== null ? Boolean(options.rtl) : lang === 'ar')
+  const direction = rtl ? 'rtl' : 'ltr'
+  const contentWidth = PDF_PAGE_WIDTH - PDF_MARGIN * 2
+
+  const fontBytes = await getFontBytes()
+  const pdfDoc = await PDFDocument.create()
+  pdfDoc.setTitle(cleanPdfText(doc.title || options.title || 'Performance Sportive'))
+  pdfDoc.setAuthor('Performance Sportive')
+  pdfDoc.setProducer('Performance Sportive')
+  pdfDoc.setSubject(cleanPdfText(doc.subtitle || options.subtitle || ''))
+  pdfDoc.catalog.set(PDFName.of('Lang'), PDFString.of(lang))
+
+  const fonts = {
+    regular: await embedTextFont(pdfDoc, fontBytes.regular),
+    bold: await embedTextFont(pdfDoc, fontBytes.bold)
   }
-  const drawText = (text, { size = 20, bold = false, color = '#1b2a24' } = {}) => {
-    const lineHeight = Math.round(size * 1.5)
-    const maxWidth = width - margin * 2
-    for (const line of wrapLines(text, size, maxWidth)) {
-      ensureSpace(lineHeight + 4)
-      applyTextStyle(size, bold, color)
-      ctx.fillText(line, rtl ? width - margin : margin, y)
-      y += lineHeight
-    }
-  }
-  const drawTable = (headers = [], rows = []) => {
-    const cols = Math.max(headers.length, ...rows.map(row => row.length), 1)
-    const colWidth = (width - margin * 2) / cols
-    const cellPad = 10
-    const fontSize = 15
-    const lineHeight = 22
-    const drawRow = (cells, header) => {
-      const wrapped = cells.map(cell => wrapLines(cell, fontSize, colWidth - cellPad * 2))
-      const rowHeight = Math.max(...wrapped.map(lines => lines.length * lineHeight), lineHeight) + 10
-      ensureSpace(rowHeight + 4)
-      if (header) {
-        ctx.fillStyle = '#e8efea'
-        ctx.fillRect(margin, y, width - margin * 2, rowHeight)
-      }
-      wrapped.forEach((lines, column) => {
-        applyTextStyle(fontSize, Boolean(header), '#1b2a24')
-        lines.forEach((line, lineIndex) => {
-          const x = rtl
-            ? margin + (column + 1) * colWidth - cellPad
-            : margin + column * colWidth + cellPad
-          ctx.fillText(line, x, y + 5 + lineIndex * lineHeight)
-        })
+  const layoutFonts = { regular: fonts.regular.font, bold: fonts.bold.font }
+  const logo = await embedLogoImage(pdfDoc, doc.logoDataUrl || options.logoDataUrl)
+
+  const pages = []
+  let page = null
+  let cursorY = 0
+
+  const drawHeader = target => {
+    const baseY = PDF_PAGE_HEIGHT - PDF_MARGIN
+    let textWidth = contentWidth
+    if (logo) {
+      const size = 34
+      target.drawImage(logo, {
+        x: PDF_PAGE_WIDTH - PDF_MARGIN - size,
+        y: baseY - size,
+        width: size,
+        height: size
       })
-      y += rowHeight
+      textWidth -= 44
     }
-    if (headers.length) drawRow(headers, true)
-    for (const row of rows) drawRow(Array.isArray(row) ? row : [row], false)
-    y += 10
+    if (doc.title) {
+      drawTextBox(target, fonts.bold, supportedText(layoutFonts.bold, doc.title), {
+        x: PDF_MARGIN, y: baseY - 12, width: textWidth, size: 15, direction,
+        lineHeight: 1.2, color: PDF_COLORS.green
+      })
+    }
+    if (doc.subtitle) {
+      drawTextBox(target, fonts.regular, supportedText(layoutFonts.regular, doc.subtitle), {
+        x: PDF_MARGIN, y: baseY - 32, width: textWidth, size: 9, direction,
+        lineHeight: 1.2, color: PDF_COLORS.muted
+      })
+    }
+    target.drawLine({
+      start: { x: PDF_MARGIN, y: baseY - 46 },
+      end: { x: PDF_PAGE_WIDTH - PDF_MARGIN, y: baseY - 46 },
+      thickness: 0.7,
+      color: PDF_COLORS.line
+    })
   }
 
-  for (const block of blocks || []) {
-    if (!block) continue
-    if (block.type === 'heading') {
-      drawText(block.text, { size: block.level === 2 ? 26 : 30, bold: true, color: '#124b3a' })
-    } else if (block.type === 'paragraph') {
-      drawText(block.text, { size: 19 })
-    } else if (block.type === 'small') {
-      drawText(block.text, { size: 15, color: '#666666' })
-    } else if (block.type === 'table') {
-      drawTable(block.headers || [], block.rows || [])
-    } else if (block.type === 'spacer') {
-      y += 18
-    }
+  const beginPage = () => {
+    page = pdfDoc.addPage([PDF_PAGE_WIDTH, PDF_PAGE_HEIGHT])
+    pages.push(page)
+    drawHeader(page)
+    cursorY = PDF_PAGE_HEIGHT - PDF_MARGIN - 60
   }
-  snapshot()
-  return pages
+
+  const ensureSpace = needed => {
+    if (cursorY - needed < PDF_CONTENT_BOTTOM) {
+      beginPage()
+      return true
+    }
+    return false
+  }
+
+  const drawTable = block => {
+    const headers = (block.headers || []).map(value => (value === null || value === undefined ? '' : value))
+    const rows = (block.rows || []).map(row => (Array.isArray(row) ? row : [row]))
+    const columns = Math.max(headers.length, ...rows.map(row => row.length), 1)
+    const columnWidth = contentWidth / columns
+    const cellPad = 6
+    const size = columns > 5 ? 7.5 : 8.5
+    const pitch = 1.25
+
+    const rowHeight = cells => {
+      let height = size * pitch
+      for (let column = 0; column < columns; column += 1) {
+        const measured = measureText(
+          layoutFonts.regular, cells[column], columnWidth - cellPad * 2, size, direction, pitch
+        )
+        height = Math.max(height, measured.height)
+      }
+      return height + cellPad
+    }
+
+    const drawRow = (cells, isHeader) => {
+      const height = rowHeight(cells)
+      ensureSpace(height)
+      const top = cursorY
+      const bottom = top - height
+      if (isHeader) {
+        page.drawRectangle({
+          x: PDF_MARGIN, y: bottom, width: contentWidth, height, color: PDF_COLORS.header
+        })
+      }
+      for (let column = 0; column < columns; column += 1) {
+        const fontKey = isHeader ? 'bold' : 'regular'
+        drawTextBox(page, fonts[fontKey], supportedText(layoutFonts[fontKey], cells[column]), {
+          x: PDF_MARGIN + column * columnWidth + cellPad,
+          y: top - cellPad - size,
+          width: columnWidth - cellPad * 2,
+          size,
+          direction,
+          lineHeight: pitch,
+          color: PDF_COLORS.ink
+        })
+      }
+      page.drawLine({
+        start: { x: PDF_MARGIN, y: bottom },
+        end: { x: PDF_PAGE_WIDTH - PDF_MARGIN, y: bottom },
+        thickness: 0.5,
+        color: PDF_COLORS.line
+      })
+      for (let column = 0; column <= columns; column += 1) {
+        const x = PDF_MARGIN + column * columnWidth
+        page.drawLine({
+          start: { x, y: top },
+          end: { x, y: bottom },
+          thickness: 0.4,
+          color: PDF_COLORS.line
+        })
+      }
+      cursorY = bottom - 4
+    }
+
+    if (headers.length) drawRow(headers, true)
+    for (const row of rows) {
+      if (headers.length && cursorY - rowHeight(row) < PDF_CONTENT_BOTTOM) {
+        beginPage()
+        drawRow(headers, true)
+      }
+      drawRow(row, false)
+    }
+    cursorY -= 8
+  }
+
+  beginPage()
+
+  for (const block of blocks) {
+    if (!block) continue
+    if (block.type === 'spacer') {
+      cursorY -= 10
+      continue
+    }
+    if (block.type === 'table') {
+      drawTable(block)
+      continue
+    }
+
+    let size = 10
+    let fontKey = 'regular'
+    let color = PDF_COLORS.ink
+    let gap = 10
+    let pitch = 1.5
+    if (block.type === 'heading') {
+      size = block.level === 2 ? 12 : 15
+      fontKey = 'bold'
+      color = PDF_COLORS.green
+      gap = block.level === 2 ? 8 : 12
+      pitch = 1.25
+    } else if (block.type === 'small') {
+      size = 8
+      color = PDF_COLORS.muted
+      gap = 6
+      pitch = 1.3
+    }
+
+    const measured = measureText(layoutFonts[fontKey], block.text, contentWidth, size, direction, pitch)
+    ensureSpace(measured.height + gap)
+    const layout = drawTextBox(page, fonts[fontKey], measured.text, {
+      x: PDF_MARGIN,
+      y: cursorY - size,
+      width: contentWidth,
+      size,
+      direction,
+      lineHeight: pitch,
+      color
+    })
+    cursorY -= layout.height + gap
+  }
+
+  const total = pages.length
+  const half = contentWidth / 2
+  const generated = doc.generatedAt ? cleanPdfText(doc.generatedAt).slice(0, 40) : ''
+  pages.forEach((target, index) => {
+    const pageLabel = `${index + 1} / ${total}`
+    const first = rtl ? pageLabel : generated
+    const second = rtl ? generated : pageLabel
+    target.drawLine({
+      start: { x: PDF_MARGIN, y: PDF_FOOTER_Y + 14 },
+      end: { x: PDF_PAGE_WIDTH - PDF_MARGIN, y: PDF_FOOTER_Y + 14 },
+      thickness: 0.5,
+      color: PDF_COLORS.line
+    })
+    drawTextBox(target, fonts.regular, first, {
+      x: PDF_MARGIN, y: PDF_FOOTER_Y, width: half, size: 8, direction,
+      align: rtl ? 'end' : 'start', color: PDF_COLORS.muted
+    })
+    drawTextBox(target, fonts.regular, second, {
+      x: PDF_MARGIN + half, y: PDF_FOOTER_Y, width: half, size: 8, direction,
+      align: rtl ? 'start' : 'end', color: PDF_COLORS.muted
+    })
+  })
+
+  // Object streams off keeps font and ToUnicode objects greppable in tests.
+  return pdfDoc.save({ useObjectStreams: false })
 }
+
+/** Backward-compatible name used by reports and tests. */
+export const buildPdf = buildTextPdf
 
 export async function downloadPdf(blocks, filename, options = {}) {
-  const pages = renderPdfPages(blocks, options)
-  const bytes = buildPdf(pages, options.title || '')
+  const bytes = await buildTextPdf(blocks, options)
   return downloadBytes(bytes, filename, PDF_MIME)
 }
 

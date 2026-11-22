@@ -67,7 +67,7 @@ function testBarData(card, lang) {
 
 export default function ReportsPage() {
   const {
-    db, institutionId, lang, t, toast, user, institutionOverride,
+    db, institutionId, institution, lang, t, toast, user, institutionOverride,
     canDo, selectedYearId, setSelectedYearId
   } = useApp()
   const [tab, setTab] = useState('individual')
@@ -89,8 +89,14 @@ export default function ReportsPage() {
   const canView = canDo('reports.view')
   const canExport = canDo('reports.export')
   const reportOptions = useMemo(
-    () => ({ trainingYearId: reportYearId || null, actor: user, override: institutionOverride }),
-    [reportYearId, user, institutionOverride]
+    () => ({
+      trainingYearId: reportYearId || null,
+      actor: user,
+      override: institutionOverride,
+      generatedAt: new Date().toISOString(),
+      logoDataUrl: institution?.logo?.dataUrl || institution?.logoDataUrl || institution?.logoUrl || null
+    }),
+    [reportYearId, user, institutionOverride, institution]
   )
 
   const changeYear = value => {

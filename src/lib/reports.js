@@ -8,9 +8,11 @@ import {
   ALL_TEST_KEYS,
   formatScore,
   groupPerformance,
+  marksForScale,
   performanceFromResults,
   TEST_KEYS
 } from './calc.js'
+import { buildAnnualComparison, comparisonEntityLabel, resultMetrics } from './analysis.js'
 import {
   activeTestsFor,
   cancelledTestsFor,
@@ -873,8 +875,15 @@ export function institutionDocx(report) {
 // Export entry points (authorization is mandatory)
 // ---------------------------------------------------------------------------
 
-async function downloadPdfDoc(doc, filename, lang) {
-  return downloadPdf(doc.blocks, filename, { title: doc.title, lang, rtl: lang === 'ar' })
+async function downloadPdfDoc(doc, filename, lang, options = {}) {
+  return downloadPdf(doc.blocks, filename, {
+    title: doc.title,
+    subtitle: doc.subtitle || '',
+    lang,
+    rtl: doc.rtl !== undefined ? doc.rtl : lang === 'ar',
+    generatedAt: options.generatedAt,
+    logoDataUrl: options.logoDataUrl
+  })
 }
 
 export async function exportStudentXlsx(db, student, lang, options = {}) {
@@ -896,7 +905,7 @@ export async function exportStudentPdf(db, student, lang, options = {}) {
   assertStudentsInScope([student], student.institutionId)
   const report = buildStudentReport(db, student, lang, options)
   const doc = studentDocx(report)
-  return downloadPdfDoc(doc, `eleve-${safeFile(student.code)}-${report.generatedAt.slice(0, 10)}.pdf`, report.lang)
+  return downloadPdfDoc(doc, `eleve-${safeFile(student.code)}-${report.generatedAt.slice(0, 10)}.pdf`, report.lang, options)
 }
 
 export function exportStudentCsv(db, student, lang, options = {}) {
@@ -942,7 +951,7 @@ export async function exportGroupPdf(db, students, lang, options = {}) {
   groupExportScope(students, options)
   const report = buildGroupReport(db, students, lang, options)
   const doc = groupDocx(report)
-  return downloadPdfDoc(doc, `groupe-${report.generatedAt.slice(0, 10)}.pdf`, report.lang)
+  return downloadPdfDoc(doc, `groupe-${report.generatedAt.slice(0, 10)}.pdf`, report.lang, options)
 }
 
 export function exportGroupCsv(db, students, lang, options = {}) {
@@ -986,7 +995,7 @@ export async function exportInstitutionDocx(db, institutionId, lang, options = {
 export async function exportInstitutionPdf(db, institutionId, lang, options = {}) {
   const report = institutionExportReport(db, institutionId, lang, options)
   const doc = institutionDocx(report)
-  return downloadPdfDoc(doc, `institution-${safeFile(institutionId)}-${report.generatedAt.slice(0, 10)}.pdf`, report.lang)
+  return downloadPdfDoc(doc, `institution-${safeFile(institutionId)}-${report.generatedAt.slice(0, 10)}.pdf`, report.lang, options)
 }
 
 export function exportInstitutionCsv(db, institutionId, lang, options = {}) {
@@ -1016,6 +1025,204 @@ export function exportInstitutionCsv(db, institutionId, lang, options = {}) {
   return downloadCsv(rows, `institution-${safeFile(institutionId)}.csv`)
 }
 
+/**
+ * Authorized results export. The filter is re-applied here from the database,
+ * so the page cannot export rows outside its institution even if it builds a
+ * different table for display.
+ */
+export function buildResultsExport(db, options = {}) {
+  const institutionId = options.institutionId
+  if (!institutionId) throw new Error('institution_required')
+  assertExport(options.actor, institutionId, options.override)
+  const lang = options.lang || 'fr'
+  const t = makeT(lang)
+  const students = listStudents(db, institutionId).filter(student => {
+    if (options.sectionId && student.sectionId !== options.sectionId) return false
+    if (options.studentId && student.id !== options.studentId) return false
+    return true
+  })
+  const allowed = new Set(students.map(student => student.id))
+  const results = (db.results || [])
+    .filter(result =>
+      result.institutionId === institutionId &&
+      allowed.has(result.studentId) &&
+      (!options.testKey || result.testKey === options.testKey) &&
+      (!options.trainingYearId || result.trainingYearId === options.trainingYearId)
+    )
+    .sort((a, b) => `${b.date || ''}|${b.recordedAt || ''}`.localeCompare(`${a.date || ''}|${a.recordedAt || ''}`))
+  const definitions = new Map(
+    (db.tests || []).filter(test => test.institutionId === institutionId).map(test => [test.key, test])
+  )
+  const headers = [
+    t('students.studentCode'),
+    t('common.name'),
+    t('common.section'),
+    t('common.date'),
+    t('nav.tests'),
+    t('students.rawResult'),
+    t('common.unit'),
+    t('students.assignedScore'),
+    t('results.mark'),
+    t('analysis.speedKmh'),
+    t('analysis.speedMs'),
+    t('analysis.repsPerSecond'),
+    t('results.warning'),
+    t('results.barmeVersion'),
+    t('common.status')
+  ]
+  const rows = results.map(result => {
+    const student = students.find(item => item.id === result.studentId)
+    const section = (db.sections || []).find(item => item.id === student?.sectionId)
+    const metrics = resultMetrics(result, definitions.get(result.testKey))
+    const status = result.status || (result.excluded ? 'exempt' : 'performed')
+    return [
+      student?.code || '',
+      student ? studentName(student, lang) : '',
+      section ? sectionName(section, lang) : '',
+      result.date || '',
+      testLabel(result.testKey, lang),
+      result.raw === null || result.raw === undefined ? '' : result.raw,
+      metrics?.unit || '',
+      formatScore(result.score),
+      result.mark === null || result.mark === undefined ? '' : result.mark,
+      metrics?.conversion?.speedKmh ?? '',
+      metrics?.conversion?.speedMs ?? '',
+      metrics?.conversion?.repetitionsPerSecond ?? '',
+      result.warning || '',
+      result.barmeVersion ? `SUR20 v${result.barmeVersion} (${result.barmeGender || '-'})` : '',
+      t(status === 'exempt' ? 'results.markExempt' : status === 'pending' ? 'results.markPending' : 'results.markPerformed')
+    ]
+  })
+  return { headers, rows, count: rows.length, filename: `resultats-${todayFileStamp()}.xlsx` }
+}
+
+export async function exportResultsXlsx(db, options = {}) {
+  const built = buildResultsExport(db, options)
+  const lang = options.lang || 'fr'
+  return downloadXlsx([{
+    name: makeT(lang)('results.title'),
+    rows: [built.headers, ...built.rows],
+    headerRows: 1,
+    widths: [16, 24, 18, 14, 24, 14, 12, 16, 12, 14, 14, 16, 18, 20, 14],
+    rtl: lang === 'ar'
+  }], built.filename)
+}
+
+export function exportResultsCsv(db, options = {}) {
+  const built = buildResultsExport(db, options)
+  return downloadCsv([built.headers, ...built.rows], built.filename.replace(/\.xlsx$/i, '.csv'))
+}
+
+/**
+ * Annual comparison export. It uses the same comparison engine as the screen
+ * and includes both period counts and the paired-student counts.
+ */
+export function buildComparisonExport(db, options = {}) {
+  const institutionId = options.institutionId
+  if (!institutionId) throw new Error('institution_required')
+  assertExport(options.actor, institutionId, options.override)
+  const lang = options.lang || 'fr'
+  const t = makeT(lang)
+  const comparison = buildAnnualComparison(db, institutionId, options)
+  if (!comparison.ok) throw new Error(comparison.error)
+  const headers = [
+    t('comparison.entity'),
+    t('nav.tests'),
+    t('comparison.countA'),
+    t('comparison.countB'),
+    t('comparison.paired'),
+    t('comparison.meanA'),
+    t('comparison.meanB'),
+    t('comparison.delta'),
+    t('comparison.missingA'),
+    t('comparison.missingB'),
+    t('comparison.unitA'),
+    t('comparison.unitB'),
+    t('comparison.meanRawA'),
+    t('comparison.meanRawB'),
+    t('comparison.deltaRaw')
+  ]
+  const rows = []
+  for (const entry of comparison.entities) {
+    const entityLabel = entry.entity.section
+      ? sectionName(entry.entity.section, lang)
+      : comparisonEntityLabel(comparison.level, lang)
+    for (const test of entry.tests) {
+      rows.push([
+        entityLabel,
+        testLabel(test.testKey, lang),
+        test.countA,
+        test.countB,
+        test.pairedCount,
+        formatScore(test.meanScoreA),
+        formatScore(test.meanScoreB),
+        test.deltaScore === null ? '' : formatScore(test.deltaScore),
+        test.missingA,
+        test.missingB,
+        test.unitA || '',
+        test.unitB || '',
+        test.rawComparable ? formatScore(test.meanRawA) : t('comparison.rawNotCompared'),
+        test.rawComparable ? formatScore(test.meanRawB) : t('comparison.rawNotCompared'),
+        test.rawComparable && test.deltaRaw !== null ? formatScore(test.deltaRaw) : ''
+      ])
+    }
+    rows.push([
+      entityLabel,
+      t('comparison.generalAverage'),
+      entry.overall.completeA ? entry.studentsCount : 0,
+      entry.overall.completeB ? entry.studentsCount : 0,
+      '',
+      formatScore(entry.overall.generalAverageA),
+      formatScore(entry.overall.generalAverageB),
+      entry.overall.generalAverageA !== null && entry.overall.generalAverageB !== null
+        ? formatScore(entry.overall.generalAverageB - entry.overall.generalAverageA)
+        : '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
+      ''
+    ])
+  }
+  return {
+    comparison,
+    headers,
+    rows,
+    filename: `comparaison-annuelle-${todayFileStamp()}.xlsx`
+  }
+}
+
+export async function exportComparisonXlsx(db, options = {}) {
+  const built = buildComparisonExport(db, options)
+  const lang = options.lang || 'fr'
+  const meta = [
+    [makeT(lang)('comparison.title')],
+    [makeT(lang)('comparison.periodA'), built.comparison.periodA.from, built.comparison.periodA.to],
+    [makeT(lang)('comparison.periodB'), built.comparison.periodB.from, built.comparison.periodB.to],
+    [makeT(lang)('comparison.studentsCount'), built.comparison.studentsCount],
+    [makeT(lang)('comparison.pairedStudents'), built.comparison.pairedStudents],
+    []
+  ]
+  return downloadXlsx([{
+    name: makeT(lang)('comparison.title'),
+    rows: [...meta, built.headers, ...built.rows],
+    headerRows: 1,
+    widths: [22, 24, 12, 12, 12, 14, 14, 14, 12, 12, 12, 12, 14, 14, 14],
+    rtl: lang === 'ar'
+  }], built.filename)
+}
+
+export function exportComparisonCsv(db, options = {}) {
+  const built = buildComparisonExport(db, options)
+  return downloadCsv([built.headers, ...built.rows], built.filename.replace(/\.xlsx$/i, '.csv'))
+}
+
+function todayFileStamp() {
+  return new Date().toISOString().slice(0, 10)
+}
+
 export function barmeTemplateCsv() {
   return buildCsv([
     ['قوة عضلات الساعدين', 'عدو 20 متر', 'العمود القار', 'قوة عضلات البطن', 'العدد المسند'],
@@ -1024,11 +1231,12 @@ export function barmeTemplateCsv() {
   ])
 }
 
-/** Blank 21-row SUR 20 import template. No performance values are invented. */
-export function sur20TemplateCsv() {
+/** Blank SUR 20 import template. No performance values are invented. */
+export function sur20TemplateCsv(scale = 'integer') {
+  const marks = marksForScale(scale)
   return buildCsv([
     ['mark', 'hold', 'forearm', 'abs', 'navette'],
-    ...Array.from({ length: 21 }, (_, mark) => [mark, '', '', '', ''])
+    ...marks.map(mark => [mark, '', '', '', ''])
   ])
 }
 

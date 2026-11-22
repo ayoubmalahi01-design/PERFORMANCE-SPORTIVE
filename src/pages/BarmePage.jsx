@@ -4,8 +4,8 @@ import {
 } from 'lucide-react'
 import { useApp } from '../context/AppContext.jsx'
 import {
-  ALL_TEST_KEYS, SUR20_MARKS, blankSur20Levels, sur20Direction, sur20Unit,
-  validateSur20Barme
+  ALL_TEST_KEYS, blankSur20Levels, formatScore, marksForScale, sur20Direction,
+  sur20Unit, validateSur20Barme
 } from '../lib/calc.js'
 import {
   activateSur20Barme, archiveSur20Barme, listSur20Barmes, parseSur20Text,
@@ -41,6 +41,7 @@ export default function BarmePage() {
   const editable = canDo('barme.write')
   const [gender, setGender] = useState('male')
   const [selectedId, setSelectedId] = useState('')
+  const [scale, setScale] = useState('integer')
   const [levels, setLevels] = useState(blankSur20Levels)
   const [importOpen, setImportOpen] = useState(false)
   const [importText, setImportText] = useState('')
@@ -56,10 +57,27 @@ export default function BarmePage() {
   const active = versions.find(barme => barme.active && !barme.archived) || null
 
   useEffect(() => {
-    setLevels(selected ? JSON.parse(JSON.stringify(selected.levels || blankSur20Levels())) : blankSur20Levels())
+    const nextScale = selected?.scale === 'quarter' ? 'quarter' : 'integer'
+    setScale(nextScale)
+    setLevels(selected ? JSON.parse(JSON.stringify(selected.levels || blankSur20Levels(nextScale))) : blankSur20Levels(nextScale))
   }, [selected?.id, gender])
 
-  const validation = useMemo(() => validateSur20Barme({ levels, gender }), [levels, gender])
+  const hasLevelValues = useMemo(
+    () => Object.values(levels || {}).some(series =>
+      Object.values(series || {}).some(value => value !== null && value !== undefined && value !== '')
+    ),
+    [levels]
+  )
+
+  const changeScale = next => {
+    if (next === scale) return
+    if (hasLevelValues && !window.confirm(t('barme.scaleChangeConfirm'))) return
+    setScale(next)
+    setLevels(blankSur20Levels(next))
+    setImportResult(null)
+  }
+
+  const validation = useMemo(() => validateSur20Barme({ levels, gender, scale }), [levels, gender, scale])
   const previewCells = useMemo(() => {
     const cells = {}
     for (const key of ALL_TEST_KEYS) {
@@ -85,13 +103,14 @@ export default function BarmePage() {
 
   const save = async () => {
     const result = await run((draft, actor) => saveSur20Barme(draft, actor, {
-      institutionId, gender, levels, label: `${t('barme.title')} ${gender === 'male' ? t('common.male') : t('common.female')}`
+      institutionId, gender, scale, levels,
+      label: `${t('barme.title')} ${gender === 'male' ? t('common.male') : t('common.female')}`
     }), 'common.saved')
     if (result.ok) setSelectedId(result.barme.id)
   }
 
   const doImport = () => {
-    const parsed = parseSur20Text(importText, gender)
+    const parsed = parseSur20Text(importText, gender, scale)
     setImportResult(parsed)
     if (parsed.warnings.length === 0) {
       setLevels(parsed.levels)
@@ -123,7 +142,7 @@ export default function BarmePage() {
         title={t('barme.sur20Title')}
         subtitle={t('barme.sur20Subtitle')}
         actions={
-          <Button variant="soft" icon={Download} onClick={() => downloadCsv(sur20TemplateCsv(), `bareme-sur20-${gender}.csv`)}>
+          <Button variant="soft" icon={Download} onClick={() => downloadCsv(sur20TemplateCsv(scale), `bareme-sur20-${gender}-${scale}.csv`)}>
             {t('barme.template')}
           </Button>
         }
@@ -154,6 +173,9 @@ export default function BarmePage() {
                     <tr key={barme.id}>
                       <td>
                         <button className="link-btn" onClick={() => setSelectedId(barme.id)}>v{barme.version}</button>
+                        <Badge tone={barme.scale === 'quarter' ? 'info' : 'neutral'}>
+                          {barme.scale === 'quarter' ? t('barme.scaleQuarter') : t('barme.scaleInteger')}
+                        </Badge>
                         {barme.id === selected?.id ? <Badge tone="info">{t('common.view')}</Badge> : null}
                       </td>
                       <td>
@@ -192,6 +214,13 @@ export default function BarmePage() {
 
         <Card title={t('barme.editorTitle')} subtitle={t('barme.editorSubtitle')}>
           <div className="form-stack">
+            <Field label={t('barme.scale')} hint={t('barme.scaleHint')}>
+              <Select value={scale} onChange={event => changeScale(event.target.value)} disabled={!editable}>
+                <option value="integer">{t('barme.scaleInteger')}</option>
+                <option value="quarter">{t('barme.scaleQuarter')}</option>
+              </Select>
+            </Field>
+            {scale === 'quarter' ? <InlineNote tone="info">{t('barme.scaleQuarterNote')}</InlineNote> : null}
             <div className="inline-summary">
               {ALL_TEST_KEYS.map(key => (
                 <span key={key}>
@@ -277,9 +306,9 @@ export default function BarmePage() {
               </tr>
             </thead>
             <tbody>
-              {SUR20_MARKS.map(mark => (
+              {marksForScale(scale).map(mark => (
                 <tr key={mark}>
-                  <td><strong>{mark}/20</strong></td>
+                  <td><strong>{formatScore(mark)}/20</strong></td>
                   {ALL_TEST_KEYS.map(key => (
                     <td key={key}>
                       <Input
@@ -295,7 +324,7 @@ export default function BarmePage() {
                             [key]: { ...(current[key] || {}), [mark]: value === '' ? null : value }
                           }))
                         }}
-                        aria-label={`${testLabel(lang, key)} ${mark}/20`}
+                        aria-label={`${testLabel(lang, key)} ${formatScore(mark)}/20`}
                       />
                     </td>
                   ))}

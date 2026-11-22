@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react'
-import { Dumbbell, Eye, Gauge, Save, ShieldCheck } from 'lucide-react'
+import { AlertTriangle, Dumbbell, Eye, Gauge, Save, ShieldCheck } from 'lucide-react'
 import { useApp } from '../context/AppContext.jsx'
 import {
   activeSur20BarmeFor, formatScore, navetteMetrics, scoreFromSur20,
@@ -11,7 +11,7 @@ import {
 } from '../lib/db.js'
 import { testLabel } from '../lib/reports.js'
 import {
-  Badge, Button, Card, Empty, Field, InlineNote, Input, PageHeader, Select
+  Badge, Button, Card, Empty, Field, InlineNote, Input, Modal, PageHeader, Select
 } from '../components/ui.jsx'
 
 function definitionName(definition, lang, key) {
@@ -37,6 +37,8 @@ export default function TestsPage() {
   const [shuttles, setShuttles] = useState('')
   const [excluded, setExcluded] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [conflict, setConflict] = useState(null)
+  const [pendingPayload, setPendingPayload] = useState(null)
 
   const student = studentById(db, studentId)
   const definition = testDefinition(db, institutionId, testKey)
@@ -51,31 +53,55 @@ export default function TestsPage() {
     : null
   const rawStep = student && sur20Unit(testKey, student.gender) === 'seconds' ? '0.01' : '1'
 
-  const save = async event => {
-    event.preventDefault()
-    if (!student) return
+  const submit = async (payload, overwrite = false) => {
     setSaving(true)
     const result = await mutate((draft, actor) => addResult(draft, actor, {
+      ...payload,
+      overwrite
+    }))
+    setSaving(false)
+    if (result.ok) {
+      toast(overwrite ? t('tests.overwriteDone') : t('tests.resultSaved'))
+      setRaw('')
+      setShuttles('')
+      setExcluded(false)
+      setConflict(null)
+      setPendingPayload(null)
+      return
+    }
+    if (result.error === 'exists') {
+      setConflict(result)
+      setPendingPayload(payload)
+      return
+    }
+    if (result.error === 'forbidden') {
+      toast(t('tests.viewOnly'), 'error')
+    } else if (result.error === 'test_disabled') {
+      toast(t('errors.forbidden'), 'error')
+    } else if (result.error === 'no_training_year' || result.error === 'training_year') {
+      toast(t('bulk.noYear'), 'error')
+    } else {
+      toast(t('tests.invalidRaw'), 'error')
+    }
+  }
+
+  const save = event => {
+    event.preventDefault()
+    if (!student) return
+    submit({
       studentId: student.id,
       testKey,
       date,
       raw,
       shuttles: shuttles === '' ? null : shuttles,
-      excluded
-    }))
-    setSaving(false)
-    if (result.ok) {
-      toast(t('tests.resultSaved'))
-      setRaw('')
-      setShuttles('')
-      setExcluded(false)
-    } else if (result.error === 'forbidden') {
-      toast(t('tests.viewOnly'), 'error')
-    } else if (result.error === 'test_disabled') {
-      toast(t('errors.forbidden'), 'error')
-    } else {
-      toast(t('tests.invalidRaw'), 'error')
-    }
+      excluded,
+      trainingYearId: selectedYearId || null
+    })
+  }
+
+  const confirmOverwrite = () => {
+    if (!pendingPayload) return
+    submit(pendingPayload, true)
   }
 
   const toggleDefinition = async definitionRow => {
@@ -244,6 +270,67 @@ export default function TestsPage() {
           <p className="muted small"><Gauge size={14} /> {t('tests.scoringRule')}</p>
         </Card>
       ) : null}
+
+      <Modal
+        open={Boolean(conflict)}
+        title={t('tests.overwriteTitle')}
+        onClose={() => { setConflict(null); setPendingPayload(null) }}
+        footer={(
+          <>
+            <Button variant="ghost" onClick={() => { setConflict(null); setPendingPayload(null) }}>
+              {t('common.cancel')}
+            </Button>
+            <Button variant="warning" icon={AlertTriangle} onClick={confirmOverwrite} disabled={saving}>
+              {t('tests.overwriteConfirm')}
+            </Button>
+          </>
+        )}
+      >
+        {conflict ? (
+          <div className="form-stack">
+            <InlineNote tone="warning"><AlertTriangle size={16} /> {t('tests.overwriteWarning')}</InlineNote>
+            <div className="inline-summary">
+              <span>{t('tests.selectStudent')}: <strong>{student ? studentName(student, lang) : '—'}</strong></span>
+              <span>{t('nav.tests')}: <strong>{testLabel(testKey, lang)}</strong></span>
+              <span>{t('common.date')}: <strong>{conflict.incoming?.date || date}</strong></span>
+            </div>
+            <div className="table-wrap">
+              <table className="data-table compact">
+                <thead>
+                  <tr>
+                    <th>{t('common.status')}</th>
+                    <th>{t('students.rawResult')}</th>
+                    <th>{t('students.assignedScore')}</th>
+                    <th>{t('results.mark')}</th>
+                    <th>{t('tests.unit')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><Badge tone="neutral">{t('tests.overwriteExisting')}</Badge></td>
+                    <td>{conflict.existing?.raw ?? '—'}</td>
+                    <td>{formatScore(conflict.existing?.score)}</td>
+                    <td>{conflict.existing?.mark ?? '—'}</td>
+                    <td>{conflict.existing?.unit || '—'}</td>
+                  </tr>
+                  <tr>
+                    <td><Badge tone="warning">{t('tests.overwriteIncoming')}</Badge></td>
+                    <td>{conflict.incoming?.raw ?? '—'}</td>
+                    <td>{formatScore(conflict.incoming?.score)}</td>
+                    <td>{conflict.incoming?.mark ?? '—'}</td>
+                    <td>{conflict.incoming?.unit || '—'}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            {conflict.existing?.recordedAt ? (
+              <p className="muted small">
+                {t('tests.recordedBy')}: {conflict.existing.recordedByName || '—'} · {conflict.existing.recordedAt}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+      </Modal>
     </div>
   )
 }

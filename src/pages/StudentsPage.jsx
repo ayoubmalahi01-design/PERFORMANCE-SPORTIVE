@@ -1,15 +1,21 @@
 import React, { useMemo, useState } from 'react'
 import {
-  Archive, ClipboardList, Pencil, Plus, Search, UserRound, Users
+  Archive, CheckCircle2, ClipboardList, Download, FileSpreadsheet, Pencil, Plus,
+  Search, Upload, UserRound, Users
 } from 'lucide-react'
 import { useApp } from '../context/AppContext.jsx'
 import { formatScore } from '../lib/calc.js'
 import {
-  addStudent, archiveStudent, listStudents, sectionName, studentName,
+  addStudent, archiveStudent, importStudents, listStudents, sectionName, studentName,
   studentSummary, updateStudent
 } from '../lib/db.js'
 import {
-  Badge, Button, Card, Empty, Field, Input, Modal, PageHeader, Select
+  STUDENT_IMPORT_HEADERS, buildStudentImport, importableStudentRows
+} from '../lib/student-import.js'
+import { readXlsx } from '../lib/xlsx.js'
+import { downloadXlsx } from '../lib/office.js'
+import {
+  Badge, Button, Card, Empty, Field, InlineNote, Input, Modal, PageHeader, Select
 } from '../components/ui.jsx'
 
 const EMPTY_FORM = {
@@ -24,6 +30,23 @@ const EMPTY_FORM = {
   birthDate: ''
 }
 
+const IMPORT_ERROR_KEYS = {
+  required_code: 'students.import.error.requiredCode',
+  required_first_name_ar: 'students.import.error.requiredFirstNameAr',
+  required_last_name_ar: 'students.import.error.requiredLastNameAr',
+  required_first_name_fr: 'students.import.error.requiredFirstNameFr',
+  required_last_name_fr: 'students.import.error.requiredLastNameFr',
+  invalid_gender: 'students.import.error.invalidGender',
+  unknown_section: 'students.import.error.unknownSection',
+  invalid_birth_date: 'students.import.error.invalidBirthDate',
+  duplicate_existing: 'students.import.error.duplicateExisting',
+  duplicate_in_file: 'students.import.error.duplicateInFile'
+}
+
+function importErrorLabel(code, t) {
+  return t(IMPORT_ERROR_KEYS[code] || 'students.import.error.unknown')
+}
+
 export default function StudentsPage() {
   const { db, institutionId, lang, t, navigate, mutate, toast, canDo } = useApp()
   const [search, setSearch] = useState('')
@@ -31,6 +54,13 @@ export default function StudentsPage() {
   const [genderFilter, setGenderFilter] = useState('')
   const [form, setForm] = useState(null)
   const [error, setError] = useState('')
+
+  const [importOpen, setImportOpen] = useState(false)
+  const [importBusy, setImportBusy] = useState(false)
+  const [importError, setImportError] = useState('')
+  const [importFile, setImportFile] = useState(null)
+  const [sheetIndex, setSheetIndex] = useState(0)
+  const [importReport, setImportReport] = useState(null)
 
   const sections = (db.sections || []).filter(s => s.institutionId === institutionId)
 
@@ -48,6 +78,83 @@ export default function StudentsPage() {
       .map(student => ({ student, summary: studentSummary(db, student) }))
       .sort((a, b) => a.student.code.localeCompare(b.student.code))
   }, [db, institutionId, search, sectionFilter, genderFilter, lang])
+
+  const importPreview = useMemo(() => {
+    if (!importFile) return null
+    const sheet = importFile.sheets[sheetIndex]
+    if (!sheet) return null
+    return buildStudentImport(sheet.rows, {
+      sections,
+      existingStudents: listStudents(db, institutionId),
+      defaultSectionId: sections[0]?.id || ''
+    })
+  }, [importFile, sheetIndex, sections, db, institutionId])
+
+  const openImport = () => {
+    setImportOpen(true)
+    setImportError('')
+    setImportFile(null)
+    setSheetIndex(0)
+    setImportReport(null)
+  }
+
+  const closeImport = () => {
+    if (importBusy) return
+    setImportOpen(false)
+    setImportFile(null)
+    setImportReport(null)
+    setImportError('')
+  }
+
+  const onImportFile = async event => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    setImportBusy(true)
+    setImportError('')
+    setImportReport(null)
+    try {
+      const buffer = await file.arrayBuffer()
+      const workbook = await readXlsx(buffer)
+      setImportFile({ name: file.name, sheets: workbook.sheets, truncated: workbook.truncated })
+      setSheetIndex(0)
+    } catch (readError) {
+      console.error(readError)
+      setImportFile(null)
+      setImportError(t('students.import.fileError'))
+    } finally {
+      setImportBusy(false)
+    }
+  }
+
+  const confirmImport = async () => {
+    if (!importPreview || !importPreview.ok || importPreview.validCount === 0) return
+    setImportBusy(true)
+    setImportError('')
+    const payload = importableStudentRows(importPreview)
+    const result = await mutate((draft, actor) => importStudents(draft, actor, {
+      institutionId,
+      rows: payload
+    }))
+    setImportBusy(false)
+    if (!result.ok) {
+      setImportError(result.error === 'forbidden' ? t('errors.forbidden') : t('students.import.failed'))
+      return
+    }
+    setImportReport(result)
+    setImportFile(null)
+    toast(t('students.import.done', { count: result.imported }))
+  }
+
+  const downloadImportTemplate = () => {
+    const headers = STUDENT_IMPORT_HEADERS.map(header => header.label)
+    downloadXlsx([{
+      name: 'students',
+      rows: [headers],
+      headerRows: 1,
+      widths: headers.map(() => 18)
+    }], 'students-import-template.xlsx')
+  }
 
   const openAdd = () => {
     setError('')
@@ -104,13 +211,19 @@ export default function StudentsPage() {
     else toast(t('errors.forbidden'), 'error')
   }
 
+  const importRows = importPreview?.rows || []
+  const previewRows = importRows.slice(0, 100)
+
   return (
     <div className="page">
       <PageHeader
         title={t('students.title')}
         subtitle={t('students.subtitle')}
         actions={canDo('students.write') ? (
-          <Button icon={Plus} onClick={openAdd}>{t('students.addStudent')}</Button>
+          <div className="row-actions">
+            <Button variant="soft" icon={Upload} onClick={openImport}>{t('students.import.button')}</Button>
+            <Button icon={Plus} onClick={openAdd}>{t('students.addStudent')}</Button>
+          </div>
         ) : null}
       />
 
@@ -245,6 +358,140 @@ export default function StudentsPage() {
             {error ? <div className="form-error span-2">{error}</div> : null}
           </form>
         ) : null}
+      </Modal>
+
+      <Modal
+        open={importOpen}
+        title={t('students.import.title')}
+        onClose={closeImport}
+        wide
+        footer={(
+          <>
+            <Button variant="ghost" icon={Download} onClick={downloadImportTemplate}>{t('students.import.template')}</Button>
+            <span className="spacer" />
+            <Button variant="ghost" onClick={closeImport} disabled={importBusy}>{t('common.close')}</Button>
+            {!importReport ? (
+              <Button
+                icon={CheckCircle2}
+                onClick={confirmImport}
+                disabled={importBusy || !importPreview?.ok || importPreview.validCount === 0}
+              >
+                {t('students.import.confirm', { count: importPreview?.validCount || 0 })}
+              </Button>
+            ) : null}
+          </>
+        )}
+      >
+        {importReport ? (
+          <div className="form-stack">
+            <InlineNote tone={importReport.imported > 0 ? 'success' : 'info'}>
+              {t('students.import.done', { count: importReport.imported })}
+            </InlineNote>
+            <div className="inline-summary">
+              <span>{t('students.import.imported')}: <strong>{importReport.imported}</strong></span>
+              <span>{t('students.import.rejected')}: <strong>{importReport.rejected}</strong></span>
+              <span>{t('students.import.duplicates')}: <strong>{importReport.duplicates}</strong></span>
+            </div>
+            <p className="muted small">{t('students.import.doneHint')}</p>
+          </div>
+        ) : (
+          <div className="form-stack">
+            <p className="muted small">{t('students.import.help')}</p>
+            <Field label={t('students.import.file')}>
+              <Input type="file" accept=".xlsx" onChange={onImportFile} disabled={importBusy} />
+            </Field>
+            {importBusy ? <InlineNote tone="info">{t('students.import.busy')}</InlineNote> : null}
+            {importError ? <InlineNote tone="warning">{importError}</InlineNote> : null}
+            {importFile ? (
+              <>
+                <div className="inline-summary">
+                  <span><FileSpreadsheet size={14} /> {importFile.name}</span>
+                  {importFile.truncated ? <Badge tone="warning">{t('students.import.truncated')}</Badge> : null}
+                </div>
+                {importFile.sheets.length > 1 ? (
+                  <Field label={t('students.import.sheet')}>
+                    <Select value={sheetIndex} onChange={event => setSheetIndex(Number(event.target.value))}>
+                      {importFile.sheets.map((sheet, index) => (
+                        <option key={`${sheet.name}-${index}`} value={index}>{sheet.name}</option>
+                      ))}
+                    </Select>
+                  </Field>
+                ) : null}
+                {!importPreview?.ok ? (
+                  <InlineNote tone="warning">{t('students.import.missingHeader')}</InlineNote>
+                ) : (
+                  <>
+                    <div className="inline-summary">
+                      <span>{t('students.import.headerRow')}: <strong>{importPreview.headerRow}</strong></span>
+                      <span>{t('students.import.total')}: <strong>{importPreview.total}</strong></span>
+                      <span>{t('students.import.valid')}: <strong>{importPreview.validCount}</strong></span>
+                      <span>{t('students.import.rejected')}: <strong>{importPreview.rejectedCount}</strong></span>
+                      <span>{t('students.import.duplicates')}: <strong>{importPreview.duplicateCount}</strong></span>
+                    </div>
+                    {importPreview.duplicateHeaders?.length > 0 ? (
+                      <InlineNote tone="warning">
+                        {t('students.import.duplicateHeaders')}: {importPreview.duplicateHeaders.join(', ')}
+                      </InlineNote>
+                    ) : null}
+                    <InlineNote tone="info">{t('students.import.noOverwrite')}</InlineNote>
+                    {importPreview.rows.length === 0 ? <Empty text={t('students.import.noRows')} icon={Users} /> : (
+                      <div className="table-wrap">
+                        <table className="data-table compact">
+                          <thead>
+                            <tr>
+                              <th>{t('students.import.row')}</th>
+                              <th>{t('common.code')}</th>
+                              <th>{t('common.name')}</th>
+                              <th>{t('common.section')}</th>
+                              <th>{t('common.gender')}</th>
+                              <th>{t('students.birthDate')}</th>
+                              <th>{t('common.status')}</th>
+                              <th>{t('students.import.errors')}</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {previewRows.map(row => {
+                              const section = sections.find(item => item.id === row.data.sectionId)
+                              return (
+                                <tr key={row.rowNumber}>
+                                  <td>{row.rowNumber}</td>
+                                  <td><code>{row.data.code || '—'}</code></td>
+                                  <td>
+                                    {row.data.firstNameAr || row.data.lastNameAr
+                                      ? `${row.data.firstNameAr} ${row.data.lastNameAr}`.trim()
+                                      : `${row.data.firstNameFr} ${row.data.lastNameFr}`.trim() || '—'}
+                                  </td>
+                                  <td>{section ? sectionName(section, lang) : (row.data.sectionId || '—')}</td>
+                                  <td>{row.data.gender === 'male' ? t('common.male') : row.data.gender === 'female' ? t('common.female') : '—'}</td>
+                                  <td>{row.data.birthDate || '—'}</td>
+                                  <td>
+                                    <Badge tone={row.status === 'valid' ? 'success' : row.status === 'duplicate' ? 'warning' : 'danger'}>
+                                      {t(row.status === 'valid' ? 'students.import.statusValid' : row.status === 'duplicate' ? 'students.import.statusDuplicate' : 'students.import.statusRejected')}
+                                    </Badge>
+                                  </td>
+                                  <td>
+                                    {row.errors.length === 0 ? <span className="muted">—</span> : (
+                                      <small>{row.errors.map(code => importErrorLabel(code, t)).join(' · ')}</small>
+                                    )}
+                                  </td>
+                                </tr>
+                              )
+                            })}
+                          </tbody>
+                        </table>
+                        {importPreview.rows.length > previewRows.length ? (
+                          <p className="muted small">
+                            {t('students.import.moreRows', { count: importPreview.rows.length - previewRows.length })}
+                          </p>
+                        ) : null}
+                      </div>
+                    )}
+                  </>
+                )}
+              </>
+            ) : null}
+          </div>
+        )}
       </Modal>
     </div>
   )

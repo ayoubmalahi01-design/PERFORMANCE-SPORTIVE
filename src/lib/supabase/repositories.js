@@ -1,0 +1,176 @@
+// Repository layer for the Supabase schema.
+// Every read is explicitly institution-scoped where the table has an
+// institution_id column. Repository methods surface real Supabase errors and
+// never fabricate success.
+
+import { requireClient, requireInstitutionId, unwrap } from './errors.js'
+
+function scoped(client, table, institutionId) {
+  return client.from(table).select('*').eq('institution_id', requireInstitutionId(institutionId))
+}
+
+function firstInvitation(response) {
+  const data = unwrap(response)
+  const row = Array.isArray(data) ? data[0] : data
+  if (!row || !row.token) throw new Error('invitation_token_missing')
+  return row
+}
+
+export function createRepositories(client) {
+  requireClient(client)
+
+  return {
+    selectTable(table, columns = '*') {
+      return unwrap(client.from(table).select(columns))
+    },
+    async upsertRows(table, rows) {
+      if (!Array.isArray(rows) || rows.length === 0) return []
+      return unwrap(await client.from(table).upsert(rows).select())
+    },
+    async insertRows(table, rows) {
+      if (!Array.isArray(rows) || rows.length === 0) return []
+      return unwrap(await client.from(table).insert(rows).select())
+    },
+    async deleteRows(table, ids) {
+      if (!Array.isArray(ids) || ids.length === 0) return []
+      return unwrap(await client.from(table).delete().in('id', ids).select())
+    },
+
+    async listStudents(institutionId) {
+      return unwrap(await scoped(client, 'students', institutionId).order('last_name_ar'))
+    },
+    async getStudent(institutionId, studentId) {
+      return unwrap(
+        await client.from('students').select('*')
+          .eq('institution_id', requireInstitutionId(institutionId))
+          .eq('id', studentId).maybeSingle()
+      )
+    },
+    async saveStudent(row) {
+      return unwrap(await client.from('students').upsert(row).select().single())
+    },
+    async archiveStudent(institutionId, studentId) {
+      return unwrap(await client.from('students')
+        .update({ status: 'archived' })
+        .eq('institution_id', requireInstitutionId(institutionId))
+        .eq('id', studentId).select().single())
+    },
+
+    async listResults(institutionId, trainingYearId = null) {
+      let q = scoped(client, 'results', institutionId).order('result_date', { ascending: false })
+      if (trainingYearId) q = q.eq('training_year_id', trainingYearId)
+      return unwrap(q)
+    },
+    async saveResult(row) {
+      return unwrap(await client.from('results').upsert(row).select().single())
+    },
+    async setResultStatus(resultId, status, reason) {
+      return unwrap(await client.rpc('app.set_result_status', {
+        p_result_id: resultId, p_status: status, p_reason: reason || ''
+      }))
+    },
+    async listResultStatusHistory(resultId) {
+      return unwrap(await client.from('result_status_history').select('*')
+        .eq('result_id', resultId).order('occurred_at'))
+    },
+
+    async listAttendance(institutionId, trainingYearId, from, to) {
+      let q = scoped(client, 'attendance', institutionId)
+      if (trainingYearId) q = q.eq('training_year_id', trainingYearId)
+      if (from) q = q.gte('attendance_date', from)
+      if (to) q = q.lte('attendance_date', to)
+      return unwrap(q.order('attendance_date'))
+    },
+    async saveAttendance(rows) {
+      if (!Array.isArray(rows) || rows.length === 0) return []
+      return unwrap(await client.from('attendance').upsert(rows).select())
+    },
+
+    async addHooper(row) {
+      return unwrap(await client.from('hooper').upsert(row).select().single())
+    },
+    async addMeasurement(row) {
+      return unwrap(await client.from('measurements').upsert(row).select().single())
+    },
+
+    async listPrograms(institutionId) {
+      return unwrap(await scoped(client, 'programs', institutionId).order('uploaded_at', { ascending: false }))
+    },
+    async registerProgram(row) {
+      return unwrap(await client.from('programs').insert(row).select().single())
+    },
+    async archiveProgram(institutionId, programId) {
+      return unwrap(await client.from('programs')
+        .update({ archived: true, archived_at: new Date().toISOString() })
+        .eq('institution_id', requireInstitutionId(institutionId))
+        .eq('id', programId).select().single())
+    },
+    async uploadProgramFile(institutionId, fileName, bytes, contentType) {
+      const id = requireInstitutionId(institutionId)
+      if (!fileName || !bytes) throw new Error('file_required')
+      const safeName = String(fileName).replace(/[^a-zA-Z0-9._-]/g, '_').slice(-120)
+      const objectPath = `${id}/${Date.now()}-${safeName}`
+      const { error } = await client.storage.from('training-programs')
+        .upload(objectPath, bytes, { contentType, upsert: false })
+      if (error) throw error
+      return objectPath
+    },
+    async programDownloadUrl(objectPath) {
+      if (!objectPath) return null
+      const { data, error } = await client.storage.from('training-programs')
+        .createSignedUrl(objectPath, 600)
+      if (error) throw error
+      return data?.signedUrl || null
+    },
+
+    async listNotebook(ownerId) {
+      if (!ownerId) throw new Error('owner_required')
+      return unwrap(await client.from('coach_notebook').select('*')
+        .eq('owner_id', ownerId).order('updated_at', { ascending: false }))
+    },
+    async saveNotebookEntry(row) {
+      if (!row.owner_id) throw new Error('owner_required')
+      return unwrap(await client.from('coach_notebook').upsert(row).select().single())
+    },
+    async deleteNotebookEntry(ownerId, entryId) {
+      if (!ownerId) throw new Error('owner_required')
+      return unwrap(await client.from('coach_notebook').delete()
+        .eq('owner_id', ownerId).eq('id', entryId).select())
+    },
+
+    async listInvitations(institutionId) {
+      return unwrap(await client.from('invitations').select(
+        'id,email,name,role,institution_id,status,created_at,expires_at,accepted_at,cancelled_at,last_sent_at,resend_count'
+      ).eq('institution_id', requireInstitutionId(institutionId)).order('created_at', { ascending: false }))
+    },
+    async createInvitation(email, name, role, institutionId) {
+      return firstInvitation(await client.rpc('app.create_invitation', {
+        p_email: email, p_name: name, p_role: role, p_institution_id: requireInstitutionId(institutionId)
+      }))
+    },
+    async resendInvitation(invitationId) {
+      return unwrap(await client.rpc('app.resend_invitation', { p_invitation_id: invitationId }))
+    },
+    async cancelInvitation(invitationId, reason = '') {
+      return unwrap(await client.rpc('app.cancel_invitation', {
+        p_invitation_id: invitationId, p_reason: reason
+      }))
+    },
+    async approveMembership(membershipId) {
+      return unwrap(await client.rpc('app.approve_membership', { p_membership_id: membershipId }))
+    },
+    async rejectMembership(membershipId, reason) {
+      return unwrap(await client.rpc('app.reject_membership', {
+        p_membership_id: membershipId, p_reason: reason
+      }))
+    },
+    async expireInvitations() {
+      return unwrap(await client.rpc('app.expire_invitations'))
+    },
+    async updateMyProfile(fullName, phone = null) {
+      return unwrap(await client.rpc('app.update_my_profile', {
+        p_full_name: fullName, p_phone: phone
+      }))
+    }
+  }
+}

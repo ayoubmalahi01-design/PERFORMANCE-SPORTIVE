@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react'
 import {
-  Activity, Bell, BookOpen, Building2, CalendarCheck, ClipboardCheck, ClipboardList,
+  Activity, ArrowLeftRight, BarChart3, Bell, BookOpen, Building2, CalendarCheck, ClipboardCheck, ClipboardList,
   Dumbbell, FileText, HeartPulse, LayoutDashboard, LogOut, Menu, MessageSquare,
   NotebookPen, Ruler, ScrollText, Settings, ShieldCheck, TrendingUp, Users, X
 } from 'lucide-react'
@@ -20,6 +20,8 @@ import TestsPage from './pages/TestsPage.jsx'
 import ResultsPage from './pages/ResultsPage.jsx'
 import BulkEntryPage from './pages/BulkEntryPage.jsx'
 import BarmePage from './pages/BarmePage.jsx'
+import AnalysisPage from './pages/AnalysisPage.jsx'
+import ComparisonPage from './pages/ComparisonPage.jsx'
 import YearsPage from './pages/YearsPage.jsx'
 import HooperPage from './pages/HooperPage.jsx'
 import MeasurementsPage from './pages/MeasurementsPage.jsx'
@@ -45,6 +47,8 @@ const NAV_GROUPS = [
     items: [
       { page: 'tests', label: 'nav.tests', icon: Dumbbell, visible: (user, scope) => Boolean(scope.institutionId) },
       { page: 'results', label: 'nav.results', icon: TrendingUp, visible: (user, scope) => Boolean(scope.institutionId) },
+      { page: 'analysis', label: 'nav.analysis', icon: BarChart3, visible: (user, scope) => Boolean(scope.institutionId) },
+      { page: 'comparison', label: 'nav.comparison', icon: ArrowLeftRight, visible: (user, scope) => Boolean(scope.institutionId) },
       { page: 'bulk', label: 'nav.bulk', icon: ClipboardList, visible: (user, scope) => can(user, 'bulk.write') && Boolean(scope.institutionId) },
       { page: 'barme', label: 'nav.barme', icon: ScrollText, visible: (user, scope) => Boolean(scope.institutionId) },
       { page: 'hooper', label: 'nav.hooper', icon: HeartPulse, visible: (user, scope) => Boolean(scope.institutionId) },
@@ -80,6 +84,8 @@ const PAGES = {
   sessions: SessionsPage,
   tests: TestsPage,
   results: ResultsPage,
+  analysis: AnalysisPage,
+  comparison: ComparisonPage,
   bulk: BulkEntryPage,
   barme: BarmePage,
   years: YearsPage,

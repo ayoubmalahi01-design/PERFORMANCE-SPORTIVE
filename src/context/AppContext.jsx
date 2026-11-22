@@ -4,18 +4,36 @@ import {
   acceptInvitation as acceptInvitationDomain,
   activeTrainingYear,
   authenticate,
-  backendStatus,
   can,
   canAccessInstitution,
+  cancelInvitation as cancelInvitationDomain,
+  createInvitation as createInvitationDomain,
   createSession,
   ensureSeeded,
   institutionIdFor,
   loadDB,
   readSession,
+  rejectMembership as rejectMembershipDomain,
+  resendInvitation as resendInvitationDomain,
+  approveMembership as approveMembershipDomain,
   saveDB,
   visibleInstitutionIds
 } from '../lib/db.js'
 import { dirFor, makeT } from '../lib/i18n.js'
+import { getBackendStatus, getSupabase, isSupabaseMode, verifyConfig } from '../lib/supabaseClient.js'
+import { loadSnapshot, persistMutations } from '../lib/supabase/dbAdapter.js'
+import {
+  acceptExistingSessionInvitation,
+  onAuthStateChange,
+  signInWithPassword,
+  signOut as supabaseSignOut,
+  signUpAndAcceptInvitation
+} from '../lib/supabase/authService.js'
+import {
+  resendInvitationEmail,
+  sendInvitationEmail
+} from '../lib/supabase/invitationService.js'
+import { createRepositories } from '../lib/supabase/repositories.js'
 
 const AppContext = createContext(null)
 
@@ -31,9 +49,15 @@ function parseHash() {
   return { page: page || 'dashboard', id: id || null }
 }
 
+function remoteError(error, fallbackCode) {
+  const code = error?.code || error?.error || fallbackCode
+  return { ok: false, error: code, message: error?.message || error?.details || code }
+}
+
 export function AppProvider({ children }) {
   const [db, setDb] = useState(null)
   const [user, setUser] = useState(null)
+  const [backend, setBackend] = useState(() => verifyConfig())
   const [lang, setLangState] = useState(() => {
     try {
       return localStorage.getItem('ps_lang') || 'ar'
@@ -47,25 +71,89 @@ export function AppProvider({ children }) {
   const [toasts, setToasts] = useState([])
   const [ready, setReady] = useState(false)
   const toastId = useRef(0)
+  const refreshRef = useRef(null)
+
+  const refresh = useCallback(async () => {
+    if (isSupabaseMode()) {
+      const snapshot = await loadSnapshot()
+      setDb(snapshot.db)
+      setUser(snapshot.user)
+      setBackend(snapshot.status)
+      return snapshot.db
+    }
+    const fresh = loadDB()
+    if (fresh) setDb(fresh)
+    return fresh
+  }, [])
+  refreshRef.current = refresh
 
   useEffect(() => {
     let cancelled = false
     ;(async () => {
-      const seeded = await ensureSeeded()
-      if (cancelled) return
-      setDb(seeded)
       try {
-        const stored = localStorage.getItem(SESSION_KEY)
-        const found = readSession(stored, seeded.users)
-        if (found) setUser(found)
-        else if (stored) localStorage.removeItem(SESSION_KEY)
-      } catch {
-        /* ignore */
+        if (isSupabaseMode()) {
+          let snapshot = await loadSnapshot()
+          if (cancelled) return
+          // A confirmed invitation link carries ?invite=<token>. Supabase Auth
+          // establishes the session from the URL; we then redeem the token.
+          try {
+            const inviteParam = new URLSearchParams(window.location.search).get('invite')
+            if (inviteParam && snapshot.user) {
+              await acceptExistingSessionInvitation(inviteParam)
+              snapshot = await loadSnapshot()
+            }
+          } catch (error) {
+            // Already redeemed, expired or invalid: loadSnapshot remains
+            // authoritative, so no local state is fabricated.
+            console.warn('Invitation link redemption skipped:', error?.message || error)
+          }
+          if (cancelled) return
+          setDb(snapshot.db)
+          setUser(snapshot.user)
+          setBackend(snapshot.status)
+        } else {
+          const seeded = await ensureSeeded()
+          if (cancelled) return
+          setDb(seeded)
+          try {
+            const stored = localStorage.getItem(SESSION_KEY)
+            const found = readSession(stored, seeded.users)
+            if (found) setUser(found)
+            else if (stored) localStorage.removeItem(SESSION_KEY)
+          } catch {
+            /* ignore malformed local UI session */
+          }
+          setBackend(verifyConfig())
+        }
+      } catch (error) {
+        console.error('Application bootstrap failed:', error)
+        if (!cancelled) {
+          setBackend({
+            ...verifyConfig(),
+            connected: false,
+            mode: 'startup_error',
+            labelKey: 'settings.backendError',
+            error: error?.message || String(error)
+          })
+        }
+      } finally {
+        if (!cancelled) setReady(true)
       }
-      setReady(true)
     })()
+
+    let unsubscribe = null
+    if (isSupabaseMode()) {
+      try {
+        unsubscribe = onAuthStateChange(() => {
+          if (!cancelled && refreshRef.current) refreshRef.current().catch(error => console.error('Auth refresh failed:', error))
+        })
+      } catch (error) {
+        console.error('Auth listener unavailable:', error)
+      }
+    }
     return () => {
       cancelled = true
+      if (unsubscribe) unsubscribe()
     }
   }, [])
 
@@ -79,7 +167,7 @@ export function AppProvider({ children }) {
     try {
       localStorage.setItem('ps_lang', lang)
     } catch {
-      /* ignore */
+      /* UI preference only */
     }
     document.documentElement.lang = lang
     document.documentElement.dir = dirFor(lang)
@@ -107,6 +195,22 @@ export function AppProvider({ children }) {
   }, [])
 
   const login = useCallback(async (email, password) => {
+    if (isSupabaseMode()) {
+      try {
+        await signInWithPassword(email, password)
+        const snapshot = await loadSnapshot()
+        const active = snapshot.user?.membershipStatus === 'active'
+        setDb(snapshot.db)
+        setUser(snapshot.user)
+        setBackend(snapshot.status)
+        setInstitutionOverride(null)
+        setSelectedYearId(null)
+        navigate(active ? 'dashboard' : 'awaiting-approval')
+        return { ok: true, user: snapshot.user }
+      } catch (error) {
+        return remoteError(error, 'auth_failed')
+      }
+    }
     const current = loadDB() || db
     const found = await authenticate(current, email, password)
     if (!found) return { ok: false }
@@ -123,7 +227,26 @@ export function AppProvider({ children }) {
   }, [db, navigate])
 
   /** Accept a secure invitation token and enter pending membership. */
-  const acceptInvitation = useCallback(async (token, password) => {
+  const acceptInvitation = useCallback(async (token, password, email) => {
+    if (!token) return { ok: false, error: 'token' }
+    if (isSupabaseMode()) {
+      try {
+        const result = email
+          ? await signUpAndAcceptInvitation(email, password, token)
+          : await acceptExistingSessionInvitation(token)
+        if (result?.needsEmailConfirmation) return { ok: false, error: 'email_confirmation_required' }
+        const snapshot = await loadSnapshot()
+        setDb(snapshot.db)
+        setUser(snapshot.user)
+        setBackend(snapshot.status)
+        setInstitutionOverride(null)
+        setSelectedYearId(null)
+        navigate(snapshot.user?.membershipStatus === 'active' ? 'dashboard' : 'awaiting-approval')
+        return { ok: true, user: snapshot.user }
+      } catch (error) {
+        return remoteError(error, 'invitation_invalid')
+      }
+    }
     const current = loadDB() || db
     if (!current) return { ok: false, error: 'not_ready' }
     const draft = clone(current)
@@ -143,47 +266,119 @@ export function AppProvider({ children }) {
     return result
   }, [db, navigate])
 
-  const logout = useCallback(() => {
-    try {
-      localStorage.removeItem(SESSION_KEY)
-    } catch {
-      /* ignore */
+  const logout = useCallback(async () => {
+    if (isSupabaseMode()) {
+      try {
+        await supabaseSignOut()
+      } catch (error) {
+        console.error('Supabase sign-out failed:', error)
+      }
+      const snapshot = await loadSnapshot().catch(() => ({ db: null, user: null, status: verifyConfig() }))
+      setDb(snapshot.db)
+      setUser(null)
+      setBackend(snapshot.status)
+    } else {
+      try {
+        localStorage.removeItem(SESSION_KEY)
+      } catch {
+        /* ignore */
+      }
+      setUser(null)
     }
-    setUser(null)
     setInstitutionOverride(null)
     setSelectedYearId(null)
     navigate('dashboard')
   }, [navigate])
 
-  const refresh = useCallback(() => {
-    const fresh = loadDB()
-    if (fresh) setDb(fresh)
-    return fresh
-  }, [])
-
   /**
-   * Apply a domain mutation to a clone, persist, and publish the new snapshot.
-   * The mutator receives (draftDB, actor) and may be async.
+   * Apply a domain mutation to a clone, persist through the active adapter,
+   * and publish the authoritative snapshot. No local write happens in
+   * Supabase mode.
    */
   const mutate = useCallback(async mutator => {
-    const current = loadDB() || db
+    const current = isSupabaseMode() ? db : (loadDB() || db)
     if (!current) return { ok: false, error: 'not_ready' }
     const draft = clone(current)
     const result = await mutator(draft, user)
-    // A rejected mutation must never be persisted, even if the domain function
-    // changed the draft before detecting the violation.
     if (result && result.ok === false) return result
     try {
-      saveDB(draft)
+      if (isSupabaseMode()) {
+        const snapshot = await persistMutations(draft, current)
+        setDb(snapshot.db)
+        setUser(snapshot.user)
+        setBackend(snapshot.status)
+      } else {
+        saveDB(draft)
+        setDb(draft)
+      }
+      return result === undefined ? { ok: true } : result
     } catch (error) {
       console.error('Persistence failed:', error)
-      return { ok: false, error: 'storage' }
+      return remoteError(error, 'storage')
     }
-    setDb(draft)
-    return result === undefined ? { ok: true } : result
   }, [db, user])
 
-  const backend = backendStatus()
+  const sendInvitation = useCallback(async data => {
+    if (isSupabaseMode()) {
+      try {
+        const response = await sendInvitationEmail(data)
+        await refresh()
+        return {
+          ok: true,
+          token: response.token || null,
+          invitationId: response.invitationId || null,
+          emailSent: Boolean(response.emailSent),
+          message: response.message || null
+        }
+      } catch (error) {
+        return remoteError(error, 'invite_failed')
+      }
+    }
+    return mutate((draft, actor) => createInvitationDomain(draft, actor, data))
+  }, [mutate, refresh])
+
+  const manageInvitation = useCallback(async (action, id, reason = '') => {
+    if (isSupabaseMode()) {
+      try {
+        const client = getSupabase()
+        const repos = createRepositories(client)
+        if (action === 'resend') {
+          const response = await resendInvitationEmail(id)
+          await refresh()
+          return {
+            ok: true,
+            token: response.token || null,
+            emailSent: Boolean(response.emailSent)
+          }
+        }
+        if (action === 'cancel') {
+          await repos.cancelInvitation(id, reason)
+          await refresh()
+          return { ok: true }
+        }
+        if (action === 'approve') {
+          await repos.approveMembership(id)
+          await refresh()
+          return { ok: true }
+        }
+        if (action === 'reject') {
+          await repos.rejectMembership(id, reason || 'Membership rejected')
+          await refresh()
+          return { ok: true }
+        }
+        return { ok: false, error: 'unsupported_action' }
+      } catch (error) {
+        return remoteError(error, 'invitation_action_failed')
+      }
+    }
+    return mutate((draft, actor) => {
+      if (action === 'approve') return approveMembershipDomain(draft, actor, id)
+      if (action === 'reject') return rejectMembershipDomain(draft, actor, id)
+      if (action === 'resend') return resendInvitationDomain(draft, actor, id)
+      return cancelInvitationDomain(draft, actor, id)
+    })
+  }, [mutate, refresh])
+
   const institutionId = user ? institutionIdFor(user, institutionOverride) : null
   const institution = db && institutionId ? db.institutions.find(i => i.id === institutionId) : null
   const defaultYear = db && institutionId ? activeTrainingYear(db, institutionId) : null
@@ -219,16 +414,20 @@ export function AppProvider({ children }) {
     canAccessInstitution: id => canAccessInstitution(user, id, institutionOverride),
     mutate,
     refresh,
+    sendInvitation,
+    manageInvitation,
     toast,
     toasts,
     dismissToast,
     canDo: action => can(user, action),
     backendStatus: backend,
-    supabase: backend
+    supabase: backend,
+    supabaseClient: isSupabaseMode() ? getSupabase() : null
   }), [
     ready, db, user, lang, t, setLang, login, acceptInvitation, logout, navigate, route,
     institutionId, institution, institutionOverride, visibleInstitutions,
-    effectiveYearId, mutate, refresh, toast, toasts, dismissToast, backend
+    effectiveYearId, mutate, refresh, sendInvitation, manageInvitation,
+    toast, toasts, dismissToast, backend
   ])
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>

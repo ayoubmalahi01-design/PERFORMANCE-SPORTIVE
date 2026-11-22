@@ -5,14 +5,15 @@ import { formatScore } from '../lib/calc.js'
 import {
   listStudents, sectionName, setResultStatus, statusHistoryFor, studentName
 } from '../lib/db.js'
-import { testLabel } from '../lib/reports.js'
-import { downloadXlsx } from '../lib/office.js'
+import {
+  exportResultsCsv, exportResultsXlsx, testLabel
+} from '../lib/reports.js'
 import {
   Badge, Button, Card, Empty, Field, PageHeader, Select
 } from '../components/ui.jsx'
 
 export default function ResultsPage() {
-  const { db, institutionId, lang, t, mutate, toast, canDo } = useApp()
+  const { db, user, institutionId, lang, t, mutate, toast, canDo, selectedYearId } = useApp()
   const students = listStudents(db, institutionId)
   const sections = (db.sections || []).filter(s => s.institutionId === institutionId)
   const [sectionFilter, setSectionFilter] = useState('')
@@ -34,37 +35,23 @@ export default function ResultsPage() {
       .filter(row => row.student)
   }, [db, institutionId, students, sectionFilter, studentFilter, testFilter])
 
-  const exportRows = async () => {
-    const header = [
-      t('students.studentCode'), t('common.name'), t('common.section'), t('common.date'),
-      t('nav.tests'), t('students.rawResult'), t('students.assignedScore'),
-      t('results.mark'), t('results.warning'), t('results.barmeVersion'), t('common.status')
-    ]
-    const data = rows.map(({ result, student }) => [
-      student.code,
-      studentName(student, lang),
-      sectionName((db.sections || []).find(s => s.id === student.sectionId), lang),
-      result.date,
-      testLabel(result.testKey, lang),
-      result.raw,
-      result.score === null ? t('tests.unscored') : result.score,
-      result.mark ?? '—',
-      result.warning || '—',
-      result.barmeVersion ? `SUR20 v${result.barmeVersion} (${result.barmeGender || '—'})` : '—',
-      t(result.status === 'exempt' ? 'results.markExempt' : result.status === 'pending' ? 'results.markPending' : 'results.markPerformed')
-    ])
+  const exportRows = async kind => {
+    const options = {
+      actor: user,
+      institutionId,
+      lang,
+      sectionId: sectionFilter || null,
+      studentId: studentFilter || null,
+      testKey: testFilter || null,
+      trainingYearId: selectedYearId || null
+    }
     try {
-      await downloadXlsx([{
-        name: t('results.title'),
-        rows: [header, ...data],
-        headerRows: 1,
-        widths: [16, 24, 18, 14, 24, 14, 16, 14, 18, 20, 14],
-        rtl: lang === 'ar'
-      }], `resultats-${new Date().toISOString().slice(0, 10)}.xlsx`)
+      if (kind === 'csv') exportResultsCsv(db, options)
+      else await exportResultsXlsx(db, options)
       toast(t('reports.exported'))
     } catch (error) {
       console.error(error)
-      toast(t('reports.exportError'), 'error')
+      toast(error?.message === 'forbidden' ? t('errors.forbidden') : t('reports.exportError'), 'error')
     }
   }
 
@@ -80,7 +67,12 @@ export default function ResultsPage() {
       <PageHeader
         title={t('results.title')}
         subtitle={t('results.subtitle')}
-        actions={canDo('reports.export') ? <Button variant="soft" icon={FileSpreadsheet} onClick={exportRows}>{t('results.export')}</Button> : null}
+        actions={canDo('reports.export') ? (
+          <div className="row-actions">
+            <Button variant="soft" icon={FileSpreadsheet} onClick={() => exportRows('xlsx')}>{t('results.export')}</Button>
+            <Button variant="ghost" icon={Download} onClick={() => exportRows('csv')}>{t('common.exportCsv')}</Button>
+          </div>
+        ) : null}
       />
 
       <Card>

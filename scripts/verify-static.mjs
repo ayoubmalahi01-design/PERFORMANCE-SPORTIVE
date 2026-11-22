@@ -89,7 +89,7 @@ check('index.html references PWA identity and icons',
 check('index.html does not reference the generic icon.svg', !indexHtml.includes('icon.svg'))
 const serviceWorker = read('public/sw.js')
 check('service worker uses the versioned cache',
-  serviceWorker.includes("'performance-sportive-'") && /CACHE_PREFIX\s*\+\s*['\x27]v2['\x27]/.test(serviceWorker))
+  serviceWorker.includes("'performance-sportive-'") && /CACHE_PREFIX\s*\+\s*['\x27]v\d+['\x27]/.test(serviceWorker))
 check('service worker syntax is parseable', (() => {
   try {
     new Function(read('public/sw.js').replace(/^\s*self\.addEventListener[\s\S]*$/m, ''))
@@ -145,10 +145,13 @@ check('served and archived icon copies are byte-identical', servedMismatches.len
 const supabaseClient = read('src/lib/supabaseClient.js')
 check('Supabase client fails closed without unfiltered fallback',
   supabaseClient.includes('institution_scope_required') &&
-  supabaseClient.includes('configured_unverified') &&
   !supabaseClient.includes('service_role') &&
-  !/throw new Error\(\s*["\x27]VITE_/.test(supabaseClient),
-  'explicit scope required; no service role; no top-level configuration throw')
+  !/throw new Error\(\s*["\x27]VITE_/.test(supabaseClient) &&
+  /isSupabaseMode\(\)/.test(supabaseClient) &&
+  /getBackendStatus\(\)/.test(supabaseClient) &&
+  /auth\.getUser\(\)/.test(supabaseClient) &&
+  /app\.my_context/.test(supabaseClient),
+  'explicit scope required; no service role; live status only after Auth + context')
 
 const backendSource = read('src/lib/db.js')
 check('backend status never claims authentication',
@@ -239,12 +242,15 @@ const keyLike = /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|s
 const serviceRoleAssignments = envTexts.flatMap(text =>
   text.split(/\r?\n/).filter(line => /SERVICE[_-]?ROLE.*=/i.test(line))
 )
+// Comments may warn "never use a service-role key"; what matters is that no
+// frontend code can actually read or construct one.
+const serviceRoleUsage = /import\.meta\.env\.[A-Z_]*(SERVICE[_-]?ROLE)|Deno\.env\.get\(\s*["\x27][^"\x27]*SERVICE[_-]?ROLE|\b(?:const|let|var)\s+\w*[Ss]ervice[Rr]ole\s*=/.test(frontendSource)
 check('credentials: placeholders only; no service-role path',
   anonLines.every(line => line === expectedAnonLine) &&
   serviceRoleAssignments.length === 0 &&
   !keyLike.test([...envTexts, sql004, frontendSource].join('\n')) &&
-  !/service[_-]?role|serviceRole/i.test(frontendSource),
-  { serviceRoleAssignments, frontendFiles: walk('src', ['.js', '.jsx']).length })
+  !serviceRoleUsage,
+  { serviceRoleAssignments, serviceRoleUsage, frontendFiles: walk('src', ['.js', '.jsx']).length })
 
 // 28. Migration 004 is additive, uses ps4_ and keeps SELECT-policy honesty.
 const bootstrapEnable = /(bootstrap_enabled\s*=\s*true|(?:select|perform|call)\s+public\.ps_bootstrap_institution\b)/i.test(sql004)

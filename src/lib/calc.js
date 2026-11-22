@@ -42,6 +42,40 @@ export const BARME_COLUMNS = Object.freeze({
 
 export const SUR20_MARKS = Object.freeze(Array.from({ length: 21 }, (_, index) => index))
 
+// Quarter-point scale. It is opt-in per new BARÈME version: existing versions
+// without a `scale` field remain on the approved 21-mark integer grid and are
+// never rewritten. The quarter grid only defines the available marks; every
+// threshold value is still entered by the administrator and is never invented.
+export const QUARTER_MARKS = Object.freeze(
+  Array.from({ length: 81 }, (_, index) => Math.round(index * 25) / 100)
+)
+
+export const BARME_SCALES = Object.freeze(['integer', 'quarter'])
+
+export function marksForScale(scale) {
+  return scale === 'quarter' ? QUARTER_MARKS : SUR20_MARKS
+}
+
+export function barmeMarks(barme) {
+  return marksForScale(barme && barme.scale === 'quarter' ? 'quarter' : 'integer')
+}
+
+/** Nearest quarter-point value, or null when the input is not numeric. */
+export function roundToQuarter(value) {
+  const number = parseNumber(value)
+  if (number === null) return null
+  return Math.round(number * 4) / 4
+}
+
+/** True when the value already sits exactly on the 0.25 grid. */
+export function isQuarterPoint(value) {
+  const number = parseNumber(value)
+  if (number === null) return false
+  const scaled = number * 4
+  return Math.abs(scaled - Math.round(scaled)) < 1e-9
+}
+
+
 /**
  * Test-specific units and comparison directions. The female static-hold
  * scale is a time scale (lower is better); every other scale is count-based
@@ -83,11 +117,12 @@ export function sur20Direction(testKey, gender) {
   return meta.directionByGender[gender] || meta.directionByGender.male
 }
 
-export function blankSur20Levels() {
+export function blankSur20Levels(scale = 'integer') {
+  const marks = marksForScale(scale)
   const levels = {}
   for (const testKey of ALL_TEST_KEYS) {
     levels[testKey] = {}
-    for (const mark of SUR20_MARKS) levels[testKey][mark] = null
+    for (const mark of marks) levels[testKey][mark] = null
   }
   return levels
 }
@@ -100,6 +135,7 @@ export function validateSur20Barme(barme) {
   const warnings = []
   if (!barme || typeof barme !== 'object') return { valid: false, warnings: ['no_barme'] }
   const levels = barme.levels || {}
+  const marks = barmeMarks(barme)
   for (const testKey of ALL_TEST_KEYS) {
     const series = levels[testKey]
     if (!series || typeof series !== 'object') {
@@ -107,7 +143,7 @@ export function validateSur20Barme(barme) {
       continue
     }
     const values = []
-    for (const mark of SUR20_MARKS) {
+    for (const mark of marks) {
       const raw = series[mark]
       if (raw === null || raw === undefined || raw === '') {
         warnings.push(`missing:${testKey}:${mark}`)
@@ -133,15 +169,15 @@ export function validateSur20Barme(barme) {
       values.push(value)
     }
     const direction = sur20Direction(testKey, barme.gender)
-    for (let mark = 1; mark <= 20; mark += 1) {
-      const previous = values[mark - 1]
-      const current = values[mark]
+    for (let index = 1; index < values.length; index += 1) {
+      const previous = values[index - 1]
+      const current = values[index]
       if (previous === null || current === null) continue
       if (direction === 'higher' && current <= previous) {
-        warnings.push(`contradictory:${testKey}:${mark}`)
+        warnings.push(`contradictory:${testKey}:${marks[index]}`)
       }
       if (direction === 'lower' && current >= previous) {
-        warnings.push(`contradictory:${testKey}:${mark}`)
+        warnings.push(`contradictory:${testKey}:${marks[index]}`)
       }
     }
   }
@@ -174,7 +210,7 @@ export function scoreFromSur20(rawInput, testKey, gender, barme) {
 
   const series = barme.levels[testKey]
   let chosen = 0
-  for (const mark of [...SUR20_MARKS].reverse()) {
+  for (const mark of [...barmeMarks(barme)].reverse()) {
     const expected = parseNumber(series[mark])
     if (expected === null) continue
     const achieved = direction === 'lower' ? raw <= expected : raw >= expected

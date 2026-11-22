@@ -4,9 +4,8 @@ import {
 } from 'lucide-react'
 import { useApp } from '../context/AppContext.jsx'
 import {
-  DEMO_PASSWORD, addSection, approveMembership, canInviteRole, cancelInvitation,
-  createInvitation, institutionName, invitationsForActor, pendingMembersForActor,
-  rejectMembership, resendInvitation, resetDemoData, sectionName, setInstitutionLogo,
+  DEMO_PASSWORD, addSection, canInviteRole, institutionName, invitationsForActor,
+  pendingMembersForActor, resetDemoData, sectionName, setInstitutionLogo,
   updateUserInstitutionAccess, usersForInstitution
 } from '../lib/db.js'
 import { LANGUAGES } from '../lib/i18n.js'
@@ -39,7 +38,7 @@ export default function SettingsPage() {
   const {
     db, user, institutionId, institution, lang, setLang, t, mutate, refresh,
     toast, canDo, backendStatus, institutionOverride, setInstitutionOverride,
-    visibleInstitutions
+    visibleInstitutions, sendInvitation, manageInvitation, supabaseClient
   } = useApp()
   const [sectionNameValue, setSectionNameValue] = useState('')
   const [logoFile, setLogoFile] = useState(null)
@@ -65,8 +64,14 @@ export default function SettingsPage() {
   const canWriteLogo = Boolean(institutionId) && (canDo('institutions.write') || canDo('platform.institutions.write'))
   const canManageAccess = user.role === 'supervisor' && canDo('platform.users.write')
   const backend = backendStatus || {}
-  const statusLabelKey = backend.labelKey || 'settings.backendLocalDemo'
-  const statusTone = backend.connected || backend.authenticated ? 'success' : backend.configured ? 'warning' : 'neutral'
+  const isRemote = Boolean(supabaseClient)
+  const statusLabelKey = backend.labelKey
+    || (backend.mode === 'supabase_error' ? 'settings.backendError'
+      : backend.mode === 'supabase_membership_inactive' ? 'settings.backendMembershipInactive'
+        : backend.mode === 'supabase_unauthenticated' ? 'settings.backendSupabaseUnauth'
+          : backend.mode === 'supabase_connected' ? 'settings.backendConnected'
+            : backend.configured ? 'settings.backendConfigured' : 'settings.backendLocalDemo')
+  const statusTone = backend.connected ? 'success' : backend.configured ? 'warning' : 'neutral'
   const logoUrl = logoPreview || institution?.logo?.dataUrl || institution?.logoDataUrl || institution?.logoUrl || null
 
   const addSectionRow = async event => {
@@ -80,36 +85,45 @@ export default function SettingsPage() {
     }
   }
 
-  const sendInvitation = async event => {
+  const submitInvitation = async event => {
     event.preventDefault()
     setInviteError('')
     setInviteToken('')
-    const result = await mutate((draft, actor) => createInvitation(draft, actor, {
+    const result = await sendInvitation({
       name: inviteForm.name,
       email: inviteForm.email,
       role: inviteForm.role,
       institutionId: inviteForm.institutionId || institutionId || null
-    }))
+    })
     if (!result.ok) {
       setInviteError(result.error === 'duplicate_account' || result.error === 'duplicate_invitation'
         ? t('settings.duplicate')
         : t(result.error === 'email' ? 'invitations.emailRequired' : 'errors.forbidden'))
       return
     }
-    setInviteToken(result.token)
+    setInviteToken(result.token || '')
     setInviteForm({ name: '', email: '', role: 'coach', institutionId: institutionId || '' })
-    toast(t('invitations.sent'))
+    toast(t(result.emailSent ? 'invitations.emailDelivered' : 'invitations.sent'))
   }
 
-  const invitationAction = async (action, id) => {
-    const result = await mutate((draft, actor) => {
-      if (action === 'approve') return approveMembership(draft, actor, id)
-      if (action === 'reject') return rejectMembership(draft, actor, id)
-      if (action === 'resend') return resendInvitation(draft, actor, id)
-      return cancelInvitation(draft, actor, id)
-    })
-    if (!result.ok) toast(t('errors.forbidden'), 'error')
-    else toast(t('common.saved'))
+  const invitationAction = async (action, memberOrId) => {
+    const id = typeof memberOrId === 'object'
+      ? (memberOrId.membershipId || memberOrId.id)
+      : memberOrId
+    let reason = ''
+    if (action === 'reject') {
+      reason = window.prompt(t('invitations.rejectReason'), '') || ''
+      if (!reason.trim()) return
+    }
+    const result = await manageInvitation(action, id, reason.trim())
+    if (!result.ok) {
+      toast(t(result.error === 'storage' ? 'settings.backendError' : 'errors.forbidden'), 'error')
+    } else if (action === 'resend') {
+      setInviteToken(result.token || '')
+      toast(t('invitations.sent'))
+    } else {
+      toast(t('common.saved'))
+    }
   }
 
   const uploadLogo = async event => {
@@ -226,7 +240,7 @@ export default function SettingsPage() {
             <div className="inline-summary">
               <span><Database size={14} /> <Badge tone={statusTone}>{t(statusLabelKey)}</Badge></span>
             </div>
-            <p className="muted small">{t('settings.localPersistence')}</p>
+            <p className="muted small">{t(isRemote ? 'settings.remotePersistence' : 'settings.localPersistence')}</p>
           </div>
         </Card>
 
@@ -361,14 +375,14 @@ export default function SettingsPage() {
                 </table>
               </div>
             )}
-            <p className="muted small">{DEMO_PASSWORD}</p>
+            {!isRemote ? <p className="muted small">{DEMO_PASSWORD}</p> : null}
           </Card>
         ) : null}
       </div>
 
       <Card title={t('invitations.title')} subtitle={t('invitations.subtitle')}>
         {canInvite ? (
-          <form className="form-grid" onSubmit={sendInvitation}>
+          <form className="form-grid" onSubmit={submitInvitation}>
             <Field label={t('settings.userName')} required>
               <Input value={inviteForm.name} onChange={e => setInviteForm({ ...inviteForm, name: e.target.value })} required />
             </Field>
@@ -400,6 +414,7 @@ export default function SettingsPage() {
                 <code dir="ltr">{inviteToken}</code>
               </div>
             ) : null}
+            {isRemote ? <p className="muted small">{t('invitations.emailDelivered')}</p> : null}
           </form>
         ) : null}
 
@@ -436,8 +451,8 @@ export default function SettingsPage() {
                   <small>{member.email} · {t(`role.${member.role}`)}</small>
                 </div>
                 <div className="row-actions">
-                  <Button size="sm" onClick={() => invitationAction('approve', member.id)}>{t('invitations.approve')}</Button>
-                  <Button size="sm" variant="danger" onClick={() => invitationAction('reject', member.id)}>{t('invitations.reject')}</Button>
+                  <Button size="sm" onClick={() => invitationAction('approve', member)}>{t('invitations.approve')}</Button>
+                  <Button size="sm" variant="danger" onClick={() => invitationAction('reject', member)}>{t('invitations.reject')}</Button>
                 </div>
               </div>
             ))}
@@ -453,7 +468,7 @@ export default function SettingsPage() {
         </ul>
       </Card>
 
-      {user.role === 'supervisor' ? (
+      {user.role === 'supervisor' && !isRemote ? (
         <Card title={t('settings.about')}>
           <div className="form-stack">
             <p className="muted small">{t('settings.localPersistence')}</p>

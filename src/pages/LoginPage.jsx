@@ -14,10 +14,12 @@ function invitationTokenFromUrl() {
 }
 
 export default function LoginPage() {
-  const { db, login, acceptInvitation, t, lang, setLang } = useApp()
-  const [email, setEmail] = useState('director@demo.tn')
-  const [password, setPassword] = useState(DEMO_PASSWORD)
+  const { db, login, acceptInvitation, t, lang, setLang, supabaseClient } = useApp()
+  const isRemote = Boolean(supabaseClient)
+  const [email, setEmail] = useState(isRemote ? '' : 'director@demo.tn')
+  const [password, setPassword] = useState(isRemote ? '' : DEMO_PASSWORD)
   const [token, setToken] = useState(invitationTokenFromUrl)
+  const [inviteEmail, setInviteEmail] = useState('')
   const [invitePassword, setInvitePassword] = useState('')
   const [error, setError] = useState('')
   const [inviteResult, setInviteResult] = useState('')
@@ -37,10 +39,16 @@ export default function LoginPage() {
     setError('')
     setInviteResult('')
     setBusy(true)
-    const result = await acceptInvitation(token.trim(), invitePassword || DEMO_PASSWORD)
+    const result = isRemote
+      ? await acceptInvitation(token.trim(), invitePassword, inviteEmail.trim())
+      : await acceptInvitation(token.trim(), invitePassword || DEMO_PASSWORD)
     setBusy(false)
     if (!result.ok) {
-      setError(result.error === 'expired' ? t('auth.invitationExpired') : t('auth.invitationInvalid'))
+      setError(
+        result.error === 'email_confirmation_required' ? t('auth.emailConfirmationRequired')
+          : result.error === 'expired' ? t('auth.invitationExpired')
+            : t('auth.invitationInvalid')
+      )
       return
     }
     setInviteResult(t('auth.invitationAccepted'))
@@ -75,7 +83,7 @@ export default function LoginPage() {
         </div>
         <div className="login-note">
           <ShieldCheck size={16} />
-          <span>{t('auth.localNote')}</span>
+          <span>{t(isRemote ? 'auth.remoteNote' : 'auth.localNote')}</span>
         </div>
       </div>
 
@@ -93,12 +101,23 @@ export default function LoginPage() {
 
         <div className="invitation-box">
           <h3><MailCheck size={16} /> {t('auth.invitation')}</h3>
-          <p className="muted small">{t('auth.invitationHelp')}</p>
+          <p className="muted small">{t(isRemote ? 'auth.invitationHelpRemote' : 'auth.invitationHelp')}</p>
           <form onSubmit={submitInvitation} className="form-stack">
             <Field label={t('auth.invitationToken')} required>
               <Input value={token} onChange={e => setToken(e.target.value)} dir="ltr" required />
             </Field>
-            <Field label={t('common.password')}>
+            {isRemote ? (
+              <Field label={t('auth.invitationEmail')} required>
+                <Input
+                  type="email"
+                  value={inviteEmail}
+                  onChange={e => setInviteEmail(e.target.value)}
+                  autoComplete="email"
+                  required
+                />
+              </Field>
+            ) : null}
+            <Field label={t(isRemote ? 'auth.invitationPassword' : 'common.password')}>
               <Input type="password" value={invitePassword} onChange={e => setInvitePassword(e.target.value)} autoComplete="new-password" />
             </Field>
             <Button type="submit" variant="secondary" disabled={busy}>{t('auth.acceptInvitation')}</Button>
@@ -106,20 +125,22 @@ export default function LoginPage() {
           {inviteResult ? <div className="form-success">{inviteResult}</div> : null}
         </div>
 
-        <div className="demo-accounts">
-          <h3>{t('auth.demoAccounts')}</h3>
-          {users.map(account => (
-            <button key={account.id} type="button" className="demo-account" onClick={() => useAccount(account)}>
-              <span>
-                <strong>{account.name}</strong>
-                <small>{account.email} · {t(`role.${account.role}`)}</small>
-                <small>{institutionName((db.institutions || []).find(i => i.id === account.institutionId), lang)}</small>
-              </span>
-              <em>{t('auth.useAccount')}</em>
-            </button>
-          ))}
-          <p className="muted small">{DEMO_PASSWORD}</p>
-        </div>
+        {!isRemote ? (
+          <div className="demo-accounts">
+            <h3>{t('auth.demoAccounts')}</h3>
+            {users.map(account => (
+              <button key={account.id} type="button" className="demo-account" onClick={() => useAccount(account)}>
+                <span>
+                  <strong>{account.name}</strong>
+                  <small>{account.email} · {t(`role.${account.role}`)}</small>
+                  <small>{institutionName((db.institutions || []).find(i => i.id === account.institutionId), lang)}</small>
+                </span>
+                <em>{t('auth.useAccount')}</em>
+              </button>
+            ))}
+            <p className="muted small">{DEMO_PASSWORD}</p>
+          </div>
+        ) : null}
       </Card>
     </div>
   )
