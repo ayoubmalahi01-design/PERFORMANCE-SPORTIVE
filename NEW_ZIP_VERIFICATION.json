@@ -1,0 +1,26 @@
+{
+  "zip": "PERFORMANCE-SPORTIVE-NEW-COMPLETE.zip",
+  "bytes": 10440159,
+  "sha256": "89192F15B21B53475B7E6A7EE4059645C3638B8A21DEFFD666E6F1B511DCDB51",
+  "files": 170,
+  "extraction": {
+    "ok": true,
+    "directory": "C:\\Users\\Admin\\AppData\\Local\\Temp\\ps-new-zip-verify-XlcgBQ"
+  },
+  "content": {
+    "total": 27,
+    "missing": []
+  },
+  "secrets": {
+    "envPresent": false,
+    "backupPresent": false,
+    "findings": []
+  },
+  "rpc": {
+    "oldFormCalls": 0,
+    "schemaScopedCalls": 31,
+    "ok": true
+  },
+  "sidecar": "PERFORMANCE-SPORTIVE-NEW-COMPLETE.zip.sha256",
+  "ok": true
+}

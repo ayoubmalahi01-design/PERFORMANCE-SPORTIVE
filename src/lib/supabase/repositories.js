@@ -65,7 +65,7 @@ export function createRepositories(client) {
       return unwrap(await client.from('results').upsert(row).select().single())
     },
     async setResultStatus(resultId, status, reason) {
-      return unwrap(await client.rpc('app.set_result_status', {
+      return unwrap(await client.schema('app').rpc('set_result_status', {
         p_result_id: resultId, p_status: status, p_reason: reason || ''
       }))
     },
@@ -144,31 +144,31 @@ export function createRepositories(client) {
       ).eq('institution_id', requireInstitutionId(institutionId)).order('created_at', { ascending: false }))
     },
     async createInvitation(email, name, role, institutionId) {
-      return firstInvitation(await client.rpc('app.create_invitation', {
+      return firstInvitation(await client.schema('app').rpc('create_invitation', {
         p_email: email, p_name: name, p_role: role, p_institution_id: requireInstitutionId(institutionId)
       }))
     },
     async resendInvitation(invitationId) {
-      return unwrap(await client.rpc('app.resend_invitation', { p_invitation_id: invitationId }))
+      return unwrap(await client.schema('app').rpc('resend_invitation', { p_invitation_id: invitationId }))
     },
     async cancelInvitation(invitationId, reason = '') {
-      return unwrap(await client.rpc('app.cancel_invitation', {
+      return unwrap(await client.schema('app').rpc('cancel_invitation', {
         p_invitation_id: invitationId, p_reason: reason
       }))
     },
     async approveMembership(membershipId) {
-      return unwrap(await client.rpc('app.approve_membership', { p_membership_id: membershipId }))
+      return unwrap(await client.schema('app').rpc('approve_membership', { p_membership_id: membershipId }))
     },
     async rejectMembership(membershipId, reason) {
-      return unwrap(await client.rpc('app.reject_membership', {
+      return unwrap(await client.schema('app').rpc('reject_membership', {
         p_membership_id: membershipId, p_reason: reason
       }))
     },
     async expireInvitations() {
-      return unwrap(await client.rpc('app.expire_invitations'))
+      return unwrap(await client.schema('app').rpc('expire_invitations'))
     },
     async updateMyProfile(fullName, phone = null) {
-      return unwrap(await client.rpc('app.update_my_profile', {
+      return unwrap(await client.schema('app').rpc('update_my_profile', {
         p_full_name: fullName, p_phone: phone
       }))
     }

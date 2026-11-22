@@ -94,7 +94,7 @@ export async function getBackendStatus() {
     if (authError || !authData?.user) {
       return Object.freeze({ ...base, authenticated: false, connected: false, mode: 'supabase_unauthenticated' })
     }
-    const { data: context, error: contextError } = await supabase.rpc('app.my_context')
+    const { data: context, error: contextError } = await supabase.schema('app').rpc('my_context')
     if (contextError) throw contextError
     return Object.freeze({
       ...base,
@@ -125,7 +125,7 @@ export async function getCurrentUserId() {
 /** Institution scope comes from app.my_context(), never from profiles.institution_id. */
 export async function getCurrentInstitutionId() {
   if (!supabase) return null
-  const { data, error } = await supabase.rpc('app.my_context')
+  const { data, error } = await supabase.schema('app').rpc('my_context')
   if (error || !Array.isArray(data?.institution_ids) || data.institution_ids.length === 0) return null
   return data.institution_ids[0]
 }
@@ -133,7 +133,7 @@ export async function getCurrentInstitutionId() {
 /** Retained for compatibility; authorization itself is server-side through RLS. */
 export async function getCurrentRole() {
   if (!supabase) return null
-  const { data, error } = await supabase.rpc('app.my_context')
+  const { data, error } = await supabase.schema('app').rpc('my_context')
   return error ? null : (data?.role || null)
 }
 

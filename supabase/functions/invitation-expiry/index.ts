@@ -23,7 +23,7 @@ Deno.serve(async (req: Request): Promise<Response> => handle(req, async () => {
     throw Object.assign(new Error('forbidden'), { status: 403 })
   }
 
-  const { data, error } = await client.rpc('app.expire_invitations')
+  const { data, error } = await client.schema('app').rpc('expire_invitations')
   if (error) throw rpcError(error)
 
   return respond(req, {

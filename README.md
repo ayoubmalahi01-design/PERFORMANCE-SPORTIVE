@@ -71,17 +71,20 @@
 
 - `src/`: التطبيق والواجهات والمنطق المحلي (مملوك لفريق التطبيق).
 - `public/`: أصول PWA والشعارات الرسمية.
-- `supabase/`: الهجرات 0001–0011، ملف `MASTER_SETUP.sql`، دوال Edge، الوثائق وفاحص ثابت.
+- `supabase/`: الهجرات 0001–0011، ملف `MASTER_SETUP.sql` المولَّد، دوال Edge، الوثائق وفاحص ثابت.
+- `reference/`: نسخ محلية للقراءة فقط من وثائق/مراجع التحقق التاريخية، حتى لا يعتمد أي فاحص على ملفات خارج المشروع.
 - `scripts/verify-static.mjs`: فحص ثابت للقراءة فقط.
-- `scripts/build-production-zip.mjs`: بناء الأرشيف النهائي مع فحص الاستخراج والمحتوى والأسرار.
+- `scripts/build-supabase-package.mjs`: إعادة توليد `MASTER_SETUP.sql` من الهجرات فقط.
+- `scripts/build-final-zip.mjs`: بناء `PERFORMANCE-SPORTIVE-NEW-COMPLETE.zip` مع فحص الاستخراج والمحتوى والأسرار.
+- `scripts/verify-final-zip.mjs`: تحقق مستقل من الأرشيف النهائي بعد بنائه.
 - `public/fonts/`: خطوط Cairo المستخدمة في تقارير PDF النصية.
 
 ## استبعادات الأرشيف النهائي
 
-الأرشيف النهائي هو `PERFORMANCE-SPORTIVE-REAL-PRODUCTION.zip`. تُستبعد منه:
-`node_modules`، و`.env`، والنسخ الاحتياطي `_PRE_PRODUCTION_BACKUP_*`، والأرشيفات القديمة `*.zip`،
+الأرشيف النهائي هو `PERFORMANCE-SPORTIVE-NEW-COMPLETE.zip`. تُستبعد منه:
+`node_modules`، و`.env`، وأي نسخ احتياطية قديمة، والأرشيفات `*.zip`، وملفات التحقق/التواقيع المولَّدة،
 ومجلدات/ملفات الكاش والاختبار المؤقتة (`*-temp.mjs`, `debug-*.mjs`, `*.tmp`).
-تبقى ملفات الحزم (`package.json`, `package-lock.json`) والمصادر و`dist/` و`supabase/` داخل الحزمة.
+تبقى ملفات الحزم (`package.json`, `package-lock.json`) والمصادر و`dist/` و`supabase/` و`reference/` داخل الحزمة.
 
 ## مبدأ الخصوصية
 

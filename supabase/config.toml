@@ -7,6 +7,10 @@ project_id = "performance-sportive-local-preparation"
 
 [api]
 port = 54321
+# LOCAL CLI ONLY. `app` must be exposed for PostgREST to reach app.* RPCs.
+# This file does not change the hosted project's Data API settings; verify
+# Settings > API > Exposed schemas separately (not verified in this mission).
+schemas = ["public", "app"]
 
 [db]
 port = 54322

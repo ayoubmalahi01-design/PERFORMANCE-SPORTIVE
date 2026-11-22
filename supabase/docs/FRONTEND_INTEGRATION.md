@@ -21,7 +21,15 @@ unchanged local-demo mode remains active.
 
 - Institution scope comes from RPC `app.my_context()` (`institution_ids`), not
   from `profiles.institution_id`, which does not exist in the new schema.
-- All RPC calls are schema-qualified (`app.<name>`).
+- All app-schema RPC calls use `client.schema('app').rpc('<name>', args)`.
+  supabase-js requires the schema as a separate selector; passing
+  `client.rpc('app.<name>', args)` sends the wrong function name and must never
+  be used. Table reads/writes via `.from()` remain on the default `public`
+  schema; the client's default schema is never changed to `app`.
+- The `app` schema must be listed under Supabase Data API **Exposed schemas**
+  for PostgREST to reach these functions. `supabase/config.toml` declares it
+  for local development only; the hosted project's setting has **not** been
+  verified in this local mission.
 - `getSupabase()` returns `null` unless placeholder-free configuration exists;
   services throw instead of falling back to local demo data.
 - No service-role key path exists. No fake success object is returned.

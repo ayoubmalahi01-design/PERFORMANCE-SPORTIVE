@@ -23,6 +23,11 @@ scheduling) have **not** been configured in this mission.
   them in the frontend, this repository or the distributable ZIP.
 - No token, e-mail address or secret is logged. No delivery success is claimed
   unless `inviteUserByEmail()` actually succeeds.
+- Every application RPC is called as `client.schema('app').rpc('<name>', args)`.
+  supabase-js does not accept `client.rpc('app.<name>', args)`; the schema is a
+  separate selector. `.from()` reads stay on the default `public` schema. The
+  hosted project must expose the `app` schema in the Data API; this remains
+  **unverified** locally.
 
 ## Application invitation validity vs. Auth link lifetime
 

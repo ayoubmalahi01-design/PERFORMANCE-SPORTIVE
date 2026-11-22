@@ -17,6 +17,16 @@ automatically by Supabase. The SMTP password is already configured in the
 Dashboard (Brevo) and must **not** be copied into a secret, this repository or
 any frontend variable.
 
+### Exposed schemas (hosted project — verification required)
+
+Both the browser client and these Edge Functions call every `app` function as
+`client.schema('app').rpc('<name>', args)`. PostgREST can only reach that schema
+when `app` is listed under **Settings → API → Exposed schemas** in the hosted
+project. The `schemas` entry in `supabase/config.toml` declares it for the local
+CLI only and does **not** change the hosted project. No dashboard access was
+used in this mission, so the hosted setting remains **unverified** and must be
+confirmed separately before any of these RPC calls can succeed.
+
 ## 2. Deploy
 
 ```bash

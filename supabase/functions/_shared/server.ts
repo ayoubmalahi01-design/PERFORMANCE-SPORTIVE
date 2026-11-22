@@ -111,7 +111,7 @@ export function userClient(jwt: string): SupabaseClient {
 }
 
 export async function requireContext(client: SupabaseClient): Promise<AppContext> {
-  const { data, error: rpcError } = await client.rpc('app.my_context')
+  const { data, error: rpcError } = await client.schema('app').rpc('my_context')
   if (rpcError) throw error(rpcError.message || 'context_unavailable', 403, rpcError.details)
   const context = data as AppContext | null
   if (!context?.user_id) throw error('authentication_required', 401)

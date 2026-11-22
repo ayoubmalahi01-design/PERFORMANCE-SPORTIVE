@@ -1,5 +1,11 @@
 # PERFORMANCE SPORTIVE — Final Completion Report
 
+> **Historical provenance document.** This report describes the source project at
+> `C:\Users\Admin\Documents\PERFORMANCE-SPORTIVE-MASTER\application`. Paths and
+> archive names below are preserved verbatim as evidence of that earlier phase.
+> They do **not** describe the new clean project, which is documented in
+> `PERFORMANCE_SPORTIVE_NEW_PROJECT_REPORT.md`.
+
 Date: 2026-11-22  
 Target application: `C:\Users\Admin\Documents\PERFORMANCE-SPORTIVE-MASTER\application`  
 Working status: **Local build verified; automated tests passed; Supabase package prepared; remote integration not verified; production deployment pending approval.**

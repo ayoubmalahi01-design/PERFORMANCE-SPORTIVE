@@ -50,6 +50,10 @@ supabase/
 - `AppContext.jsx` now boots from Supabase when configured, uses real Auth and
   RLS-scoped repositories for persistence, and stays in explicit local-demo
   mode otherwise. No localStorage writes occur in Supabase mode.
+- All `app` functions are invoked from the browser and Edge Functions as
+  `client.schema('app').rpc('<name>', args)`; `.from()` reads stay on `public`.
+  The `app` schema must be in the Data API's exposed schemas — declared for
+  local CLI in `config.toml`, but **not verified** on the hosted project.
 - Invitation e-mail uses `auth.admin.inviteUserByEmail()` from the secured
   `invitation-email` Edge Function with the project's existing SMTP.
 - PDF reports now use embedded Cairo fonts with ToUnicode maps, so text is
@@ -65,7 +69,7 @@ supabase/
 
 ## Validation entry points
 
-From `application/`:
+From `PERFORMANCE-SPORTIVE-NEW/`:
 
 ```bash
 node supabase/tests/run-static-checks.mjs

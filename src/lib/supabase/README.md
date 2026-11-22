@@ -24,7 +24,12 @@ UI, routes, identity, roles and demo data are unchanged.
 
 - Institution scope comes from `app.my_context()` (`institution_ids`), never
   from `profiles.institution_id`, which does not exist in the new schema.
-- Every RPC is schema-qualified as `app.<name>`.
+- Every app-schema RPC is invoked as `client.schema('app').rpc('<name>', args)`.
+  The schema is a separate argument in supabase-js; `client.rpc('app.<name>')`
+  is incorrect and must not be used. `.from()` calls stay on the default
+  `public` schema. The `app` schema must appear in the Data API's exposed
+  schemas; this is a hosted-project setting that still needs separate
+  verification.
 - No service-role key, secret key or SMTP credential exists anywhere in the
   frontend. `.env.example` contains placeholders only.
 - Edge Function delivery lives in `supabase/functions/`; no fake success is

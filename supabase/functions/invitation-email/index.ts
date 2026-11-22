@@ -67,7 +67,7 @@ Deno.serve(async (req: Request): Promise<Response> => handle(req, async () => {
     if (!UUID_RE.test(institutionId)) return fail(req, 'invalid_institution', 400)
     // Role/institution authorization is enforced again by app.create_invitation.
 
-    const { data, error } = await client.rpc('app.create_invitation', {
+    const { data, error } = await client.schema('app').rpc('create_invitation', {
       p_email: email,
       p_name: name,
       p_role: role,
@@ -88,7 +88,7 @@ Deno.serve(async (req: Request): Promise<Response> => handle(req, async () => {
       })
     } catch (deliveryError) {
       // Revoke the orphaned token so no undelivered invitation stays live.
-      await client.rpc('app.cancel_invitation', {
+      await client.schema('app').rpc('cancel_invitation', {
         p_invitation_id: invitation.invitation_id,
         p_reason: 'email_delivery_failed'
       })
@@ -110,7 +110,7 @@ Deno.serve(async (req: Request): Promise<Response> => handle(req, async () => {
   const invitationId = String(body.invitationId || '').trim()
   if (!UUID_RE.test(invitationId)) return fail(req, 'invalid_invitation', 400)
 
-  const { data: rotated, error: rotateError } = await client.rpc('app.resend_invitation', {
+  const { data: rotated, error: rotateError } = await client.schema('app').rpc('resend_invitation', {
     p_invitation_id: invitationId
   })
   if (rotateError) throw rpcError(rotateError)

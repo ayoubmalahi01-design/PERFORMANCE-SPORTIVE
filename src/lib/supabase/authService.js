@@ -1,5 +1,8 @@
 // Supabase Auth integration for sign-in, invitations and membership context.
-// All calls are schema-qualified because app.* functions use an empty search_path.
+// supabase-js takes the schema separately from the function name: every app
+// function is invoked through a schema selector followed by rpc with a plain
+// (undotted) function name. Passing a dotted name such as "app.my_context" to
+// rpc is incorrect and must not be used. App functions use an empty search_path.
 // This service never activates a membership itself: approval remains a
 // supervisor-only database operation.
 
@@ -8,7 +11,7 @@ import { MembershipNotActiveError, requireClient, unwrap } from './errors.js'
 
 export async function getContext() {
   const client = requireClient(getSupabase())
-  const { data, error } = await client.rpc('app.my_context')
+  const { data, error } = await client.schema('app').rpc('my_context')
   if (error) throw error
   return data
 }
@@ -65,13 +68,13 @@ export async function signUpAndAcceptInvitation(email, password, token) {
     return { needsEmailConfirmation: true, user, session: null, institutionId: null, context: null }
   }
 
-  const institutionId = unwrap(await client.rpc('app.accept_invitation', { p_token: token }))
+  const institutionId = unwrap(await client.schema('app').rpc('accept_invitation', { p_token: token }))
   return { user, session, institutionId, context: await getContext() }
 }
 
 export async function acceptExistingSessionInvitation(token) {
   const client = requireClient(getSupabase())
-  const institutionId = unwrap(await client.rpc('app.accept_invitation', { p_token: token }))
+  const institutionId = unwrap(await client.schema('app').rpc('accept_invitation', { p_token: token }))
   return { institutionId, context: await getContext() }
 }
 

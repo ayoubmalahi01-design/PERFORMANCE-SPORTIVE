@@ -269,6 +269,43 @@ check('frontend: invitation listing uses explicit columns without token_hash', (
   return /\.select\(\s*'[^']*resend_count/.test(part) && !/\.select\('\*'\)/.test(part)
 })())
 
+// --- RPC schema invocation --------------------------------------------------
+const rpcSources = [
+  'src/lib/supabaseClient.js',
+  'src/lib/supabase/authService.js',
+  'src/lib/supabase/repositories.js',
+  'supabase/functions/_shared/server.ts',
+  'supabase/functions/invitation-email/index.ts',
+  'supabase/functions/invitation-expiry/index.ts'
+]
+const rpcText = rpcSources.map(read).join('\n')
+check('rpc: no app.<name> is passed as the function name',
+  !/\.rpc\s*\(\s*['"]app\./.test(rpcText))
+check('rpc: every app function call selects the app schema', (() => {
+  const calls = [...rpcText.matchAll(/\.rpc\s*\(\s*['"]([^'"]+)['"]/g)]
+  return calls.length === 19 && calls.every(call => {
+    const prefix = rpcText.slice(Math.max(0, call.index - 100), call.index)
+    return /\.schema\(\s*['"]app['"]\s*\)\s*$/.test(prefix)
+  })
+})(), 'expected 19 schema-scoped RPC call sites')
+check('rpc: .from() table access stays on the default public schema',
+  !/\.schema\(\s*['"]app['"]\s*\)\s*\.from\s*\(/.test(rpcText) &&
+  !/db\s*:\s*\{[^}]*schema\s*:/.test(rpcText))
+check('rpc: Edge Functions keep JWT verification and caller identity', (() => {
+  const config = read('supabase/config.toml')
+  const server = read('supabase/functions/_shared/server.ts')
+  return (config.match(/verify_jwt\s*=\s*true/g) || []).length === 3 &&
+    server.includes('export function bearer(') &&
+    server.includes('Authorization:') && server.includes('Bearer ${jwt}') &&
+    server.includes('requirePermission')
+})())
+check('rpc: hosted exposed-schema setting is documented as unverified', (() => {
+  const config = read('supabase/config.toml')
+  const doc = read('supabase/docs/EDGE_FUNCTIONS.md')
+  return /schemas\s*=\s*\[[^\]]*["']app["'][^\]]*\]/.test(config) &&
+    /Exposed schemas/i.test(doc) && /unverified/i.test(doc)
+})())
+
 // --- Documentation ----------------------------------------------------------
 for (const doc of [
   'supabase/README.md',

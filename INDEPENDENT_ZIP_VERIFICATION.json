@@ -1,0 +1,74 @@
+{
+  "zip": "PERFORMANCE-SPORTIVE-NEW-COMPLETE.zip",
+  "verifiedAt": "2026-11-22T21:39:23.319Z",
+  "bytes": 10440159,
+  "sha256": "89192F15B21B53475B7E6A7EE4059645C3638B8A21DEFFD666E6F1B511DCDB51",
+  "entries": 170,
+  "checks": [
+    {
+      "name": "sha256 sidecar matches archive bytes",
+      "ok": true,
+      "detail": {
+        "computed": "89192F15B21B53475B7E6A7EE4059645C3638B8A21DEFFD666E6F1B511DCDB51"
+      }
+    },
+    {
+      "name": "builder report hash agrees with independent hash",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "archive entry count matches expected project manifest",
+      "ok": true,
+      "detail": {
+        "archive": 170,
+        "expected": 170
+      }
+    },
+    {
+      "name": "archive entry names exactly match expected manifest",
+      "ok": true,
+      "detail": {
+        "missing": [],
+        "unexpected": []
+      }
+    },
+    {
+      "name": "every archived byte equals its source file",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "no secret-like values in archive",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "no stale archive names inside archive",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "no obsolete .rpc('app.name') calls",
+      "ok": true,
+      "detail": {
+        "count": 0
+      }
+    },
+    {
+      "name": "schema-scoped app RPC calls are present",
+      "ok": true,
+      "detail": {
+        "count": 31
+      }
+    },
+    {
+      "name": "all required deployment, test and documentation files present",
+      "ok": true,
+      "detail": []
+    }
+  ],
+  "passed": 10,
+  "failed": 0,
+  "ok": true
+}
