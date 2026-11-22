@@ -1,0 +1,21 @@
+{
+  "zip": "PERFORMANCE-SPORTIVE-REAL-PRODUCTION.zip",
+  "bytes": 10361171,
+  "sha256": "2D3F15D2C02560FBFB194690549BEB68996D39D2B1838971039C7AA302DFB28D",
+  "files": 157,
+  "extraction": {
+    "ok": true,
+    "directory": "C:\\Users\\Admin\\AppData\\Local\\Temp\\ps-zip-verify-9qqOPE"
+  },
+  "content": {
+    "total": 22,
+    "missing": []
+  },
+  "secrets": {
+    "envPresent": false,
+    "backupPresent": false,
+    "findings": []
+  },
+  "sidecar": "PERFORMANCE-SPORTIVE-REAL-PRODUCTION.zip.sha256",
+  "ok": true
+}
