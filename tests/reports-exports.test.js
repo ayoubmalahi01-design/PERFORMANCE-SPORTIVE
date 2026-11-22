@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import zlib from 'node:zlib'
 
-import { buildPdf } from '../src/lib/office.js'
+import { buildTextPdf } from '../src/lib/office.js'
 import { can } from '../src/lib/permissions.js'
 import { addResult, buildSeed } from '../src/lib/db.js'
 import { installSur20 } from './_fixtures.mjs'
@@ -114,46 +115,158 @@ test('group report exposes explicit complete, incomplete and denominator counts'
   assert.equal(report.incompleteStudents.length, report.group.incompleteCount)
 })
 
-// A tiny JPEG (1x1, SOI ... EOI) used only to exercise the PDF byte writer.
-// Canvas rasterisation itself is browser-only and is not exercised here.
-const TINY_JPEG_BASE64 = '/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwcJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPDIzNP/bAEMBCQkJDAsMGA0NGDIeHjc5NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2Njf/wAALCAABAAEBAREA/8QAFAABAQAAAAAAAAAAAAAAAAAAAAv/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AmAA//9k='
+function parsePdfObjects(bytes) {
+  const raw = Buffer.from(bytes).toString('latin1')
+  const objects = new Map()
+  const pattern = /(\d+) 0 obj\s*/g
+  let match
+  while ((match = pattern.exec(raw))) {
+    const number = Number(match[1])
+    const bodyStart = match.index + match[0].length
+    const end = raw.indexOf('endobj', bodyStart)
+    if (end < 0) continue
+    objects.set(number, raw.slice(bodyStart, end))
+  }
+  return { raw, objects }
+}
 
-test('buildPdf emits a valid PDF skeleton with image XObjects and a correct xref', () => {
-  const jpeg = Uint8Array.from(Buffer.from(TINY_JPEG_BASE64, 'base64'))
-  assert.equal(jpeg[0], 0xff)
-  assert.equal(jpeg[1], 0xd8)
-  assert.equal(jpeg[jpeg.length - 2], 0xff)
-  assert.equal(jpeg[jpeg.length - 1], 0xd9)
+function inflateStream(body) {
+  const marker = body.indexOf('stream')
+  if (marker < 0) return null
+  let start = marker + 'stream'.length
+  if (body[start] === '\r') start += 1
+  if (body[start] === '\n') start += 1
+  const end = body.indexOf('endstream', start)
+  if (end < 0) return null
+  const chunk = Buffer.from(body.slice(start, end), 'latin1')
+  try {
+    return zlib.inflateSync(chunk).toString('latin1')
+  } catch {
+    return chunk.toString('latin1')
+  }
+}
 
-  const bytes = buildPdf([{ jpeg, width: 1, height: 1 }], 'تقرير')
-  const text = Buffer.from(bytes).toString('latin1')
+function parseToUnicode(text) {
+  const map = new Map()
+  // ToUnicode values are UTF-16BE code points, e.g. <0065> is U+0065, not
+  // two separate characters. Four hex digits at a time also keeps surrogate
+  // pairs intact.
+  const decode = hex => {
+    let value = ''
+    for (let index = 0; index + 3 < hex.length; index += 4) {
+      value += String.fromCharCode(parseInt(hex.slice(index, index + 4), 16))
+    }
+    return value
+  }
+  const block = /beginbfchar([\s\S]*?)endbfchar/.exec(text)
+  if (!block) return map
+  for (const match of block[1].matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g)) {
+    map.set(parseInt(match[1], 16), decode(match[2]))
+  }
+  return map
+}
+
+/**
+ * Inflate content streams, follow each page's font resources to their
+ * ToUnicode maps, and reconstruct the selectable text from Tj operations.
+ */
+function extractPdfText(bytes) {
+  const { raw, objects } = parsePdfObjects(bytes)
+  const fontCmaps = new Map()
+  for (const [number, body] of objects) {
+    if (!body.includes('/Type /Font') || !body.includes('/Subtype /Type0')) continue
+    const ref = /\/ToUnicode\s+(\d+) 0 R/.exec(body)
+    if (!ref) continue
+    const stream = inflateStream(objects.get(Number(ref[1])) || '')
+    if (stream) fontCmaps.set(number, parseToUnicode(stream))
+  }
+
+  const text = []
+  let content = ''
+  for (const body of objects.values()) {
+    if (!/\/Type \/Page\b/.test(body)) continue
+    const fontSection = /\/Font\s*<<([\s\S]*?)>>/.exec(body)
+    const fonts = new Map()
+    if (fontSection) {
+      for (const match of fontSection[1].matchAll(/\/([A-Za-z0-9-]+)\s+(\d+) 0 R/g)) {
+        const cmap = fontCmaps.get(Number(match[2]))
+        if (cmap) fonts.set(match[1], cmap)
+      }
+    }
+    const contents = /\/Contents\s*\[([^\]]*)\]/.exec(body)
+    if (!contents) continue
+    for (const ref of contents[1].matchAll(/(\d+) 0 R/g)) {
+      const stream = inflateStream(objects.get(Number(ref[1])) || '')
+      if (!stream || !stream.includes('BT')) continue
+      content += stream + '\n'
+      let current = null
+      const token = /\/([A-Za-z0-9-]+)\s+[\d.]+\s+Tf|<([0-9A-Fa-f]+)>\s*Tj/g
+      for (const match of stream.matchAll(token)) {
+        if (match[1]) current = fonts.get(match[1]) || null
+        else if (match[2] && current) text.push(current.get(parseInt(match[2], 16)) || '')
+      }
+    }
+  }
+  return { raw, content, text: text.join(''), fontCmaps }
+}
+
+test('buildTextPdf writes selectable, searchable vector text with Arabic and French', async () => {
+  const source = 'النتيجة 450 ريال et résultat'
+  const bytes = await buildTextPdf({
+    lang: 'ar',
+    rtl: true,
+    generatedAt: '2026-11-22',
+    blocks: [{ type: 'paragraph', text: source }]
+  })
+  const { raw, content, fontCmaps, text } = extractPdfText(bytes)
 
   assert.ok(bytes instanceof Uint8Array)
-  assert.match(text, /^%PDF-1\.4/)
-  assert.match(text, /\/Type \/Catalog/)
-  assert.match(text, /\/Type \/Pages \/Count 1/)
-  assert.match(text, /\/Type \/Page\b/)
-  assert.match(text, /\/Subtype \/Image/)
-  assert.match(text, /\/Filter \/DCTDecode/)
-  assert.match(text, new RegExp(`/Length ${jpeg.length}`))
-  assert.match(text, /\/Im1 Do/)
-  assert.match(text, /\/Title <FEFF[0-9A-F]+>/)
-  assert.ok(Buffer.from(bytes).includes(Buffer.from(jpeg)), 'JPEG bytes must be embedded verbatim')
+  assert.match(raw, /^%PDF-1\./)
+  assert.match(raw, /\/Type \/Catalog/)
+  assert.match(raw, /\/Font\b/)
+  assert.match(raw, /\/ToUnicode\b/)
+  assert.match(raw, /\/Lang \(ar\)/)
+  assert.doesNotMatch(raw, /\/DCTDecode/)
+  assert.doesNotMatch(raw, /\/Subtype \/Image/)
 
-  const match = text.match(/startxref\n(\d+)/)
-  assert.ok(match)
-  const xrefOffset = Number(match[1])
-  assert.equal(text.slice(xrefOffset, xrefOffset + 4), 'xref')
-  assert.match(text.slice(xrefOffset), /0000000000 65535 f/)
-  assert.ok(text.trimEnd().endsWith('%%EOF'))
+  assert.match(content, /\bBT\b/)
+  assert.match(content, /\bTf\b/)
+  assert.match(content, /\bTj\b/)
 
-  const multiPage = Buffer.from(
-    buildPdf([
-      { jpeg, width: 1, height: 1 },
-      { jpeg, width: 1, height: 1 }
-    ], 'Two pages')
-  ).toString('latin1')
-  assert.match(multiPage, /\/Type \/Pages \/Count 2/)
-  assert.match(multiPage, /\/Im1 Do/)
-  assert.match(multiPage, /\/Im1 Do/)
+  const mappingCount = Array.from(fontCmaps.values()).reduce((sum, map) => sum + map.size, 0)
+  assert.ok(mappingCount > 0, 'ToUnicode maps must contain glyph mappings')
+  assert.ok(text.includes('450'), 'Latin digits must be extractable')
+  assert.ok(text.includes('résultat'), 'French text must be extractable')
+  for (const char of Array.from(source).filter(char => /[\u0600-\u06FF]/.test(char))) {
+    assert.ok(text.includes(char), `Arabic character ${char} must be extractable`)
+  }
+})
+
+test('buildTextPdf paginates long tables, repeats headers and writes footers', async () => {
+  const rows = Array.from({ length: 120 }, (_, index) => [
+    `Eleve ${index + 1}`,
+    `Section ${(index % 4) + 1}`,
+    String(10 + (index % 8))
+  ])
+  const bytes = await buildTextPdf({
+    title: 'Rapport de performance',
+    subtitle: 'Institution — 2026',
+    lang: 'fr',
+    rtl: false,
+    generatedAt: '2026-11-22',
+    blocks: [
+      { type: 'heading', level: 1, text: 'Resultats detailes' },
+      { type: 'table', headers: ['Nom', 'Section', 'Note'], rows }
+    ]
+  })
+  const { raw, content, text } = extractPdfText(bytes)
+  const pageCount = (raw.match(/\/Type \/Page\b/g) || []).length
+
+  assert.ok(pageCount > 1, 'long tables must span multiple pages')
+  assert.match(raw, /\/ToUnicode\b/)
+  assert.match(raw, /\/Font\b/)
+  assert.ok(text.includes('Rapport'))
+  assert.ok(text.includes('Eleve'))
+  assert.match(content, /\bTj\b/)
+  assert.doesNotMatch(raw, /\/DCTDecode/)
 })

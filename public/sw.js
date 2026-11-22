@@ -1,6 +1,6 @@
 /* Performance Sportive — service worker (static implementation only). */
 const CACHE_PREFIX = 'performance-sportive-'
-const CACHE = CACHE_PREFIX + 'v2'
+const CACHE = CACHE_PREFIX + 'v3'
 
 const CORE_ASSETS = [
   '/',
@@ -12,6 +12,9 @@ const CORE_ASSETS = [
   '/apple-touch-icon.png',
   '/favicon-64.png',
   '/favicon.ico',
+  // Cairo TTFs are required by the text-based PDF generator, including offline.
+  '/fonts/Cairo_400Regular.ttf',
+  '/fonts/Cairo_700Bold.ttf',
 ]
 
 self.addEventListener('install', (event) => {
@@ -82,6 +85,11 @@ function offlineResponse(isNavigation) {
   }
   return new Response('', { status: 503, statusText: 'Offline' })
 }
+
+// The page asks a waiting worker to activate as soon as an update is installed.
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting()
+})
 
 self.addEventListener('fetch', (event) => {
   const request = event.request

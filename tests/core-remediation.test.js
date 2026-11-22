@@ -107,15 +107,26 @@ test('bulk entry preserves Navette shuttles and never reactivates excluded resul
   assert.equal(created.result.navette.shuttles, 8)
   assert.equal(setResultExcluded(db, director, created.result.id, true).ok, true)
 
-  const bulk = bulkSaveResults(db, director, {
+  const payload = {
     institutionId: 'inst-main',
     trainingYearId: year.id,
     testKey: 'navette',
     date,
     rows: [{ studentId: 'st-1', raw: '9' }]
-  })
+  }
+  // Replacement requires explicit confirmation and shows both values first.
+  const unconfirmed = bulkSaveResults(db, director, payload)
+  assert.equal(unconfirmed.ok, false)
+  assert.equal(unconfirmed.error, 'conflicts')
+  assert.equal(unconfirmed.conflicts.length, 1)
+  assert.equal(unconfirmed.conflicts[0].existing.raw, 8)
+  assert.equal(unconfirmed.conflicts[0].incoming.raw, 9)
+  assert.equal(db.results.find(item => item.id === created.result.id).raw, 8, 'no write without confirmation')
+
+  const bulk = bulkSaveResults(db, director, { ...payload, overwrite: true })
   assert.equal(bulk.ok, true)
   assert.equal(bulk.saved, 1)
+  assert.equal(bulk.overwrites.length, 1)
   const stored = db.results.find(item => item.id === created.result.id)
   assert.equal(stored.raw, 9)
   assert.equal(stored.navette.shuttles, 8, 'shuttle count survives bulk upsert')
@@ -126,7 +137,8 @@ test('bulk entry preserves Navette shuttles and never reactivates excluded resul
     trainingYearId: year.id,
     testKey: 'navette',
     date,
-    rows: [{ studentId: 'st-1', raw: '10', shuttles: 12 }]
+    rows: [{ studentId: 'st-1', raw: '10', shuttles: 12 }],
+    overwrite: true
   })
   assert.equal(explicit.ok, true)
   assert.equal(db.results.find(item => item.id === created.result.id).navette.shuttles, 12)
