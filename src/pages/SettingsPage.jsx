@@ -1,0 +1,467 @@
+import React, { useState } from 'react'
+import {
+  Building2, Database, Globe2, Plus, RotateCcw, ShieldCheck, UserPlus, Users
+} from 'lucide-react'
+import { useApp } from '../context/AppContext.jsx'
+import {
+  DEMO_PASSWORD, addSection, approveMembership, canInviteRole, cancelInvitation,
+  createInvitation, institutionName, invitationsForActor, pendingMembersForActor,
+  rejectMembership, resendInvitation, resetDemoData, sectionName, setInstitutionLogo,
+  updateUserInstitutionAccess, usersForInstitution
+} from '../lib/db.js'
+import { LANGUAGES } from '../lib/i18n.js'
+import {
+  Badge, Button, Card, Empty, Field, Input, PageHeader, Select
+} from '../components/ui.jsx'
+
+const LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp']
+const MAX_LOGO_SIZE = 2 * 1024 * 1024
+
+function readAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result)
+    reader.onerror = reject
+    reader.readAsDataURL(file)
+  })
+}
+
+function logoMimeFor(file) {
+  if (LOGO_TYPES.includes(String(file.type || '').toLowerCase())) return String(file.type).toLowerCase()
+  const name = String(file.name || '').toLowerCase()
+  if (name.endsWith('.png')) return 'image/png'
+  if (name.endsWith('.jpg') || name.endsWith('.jpeg')) return 'image/jpeg'
+  if (name.endsWith('.webp')) return 'image/webp'
+  return ''
+}
+
+export default function SettingsPage() {
+  const {
+    db, user, institutionId, institution, lang, setLang, t, mutate, refresh,
+    toast, canDo, backendStatus, institutionOverride, setInstitutionOverride,
+    visibleInstitutions
+  } = useApp()
+  const [sectionNameValue, setSectionNameValue] = useState('')
+  const [logoFile, setLogoFile] = useState(null)
+  const [logoPreview, setLogoPreview] = useState(null)
+  const [logoError, setLogoError] = useState('')
+  const [logoBusy, setLogoBusy] = useState(false)
+  const [accessUserId, setAccessUserId] = useState('')
+  const [accessInstitutionIds, setAccessInstitutionIds] = useState([])
+  const [accessError, setAccessError] = useState('')
+  const [inviteForm, setInviteForm] = useState({
+    name: '', email: '', role: 'coach', institutionId: institutionId || ''
+  })
+  const [inviteError, setInviteError] = useState('')
+  const [inviteToken, setInviteToken] = useState('')
+
+  const sections = (db.sections || []).filter(s => s.institutionId === institutionId)
+  const users = usersForInstitution(db, institutionId)
+  const supervisors = (db.users || []).filter(item => item.role === 'supervisor')
+  const invitations = invitationsForActor(db, user)
+  const pendingMembers = pendingMembersForActor(db, user)
+  const invitableRoles = ['director', 'admin', 'coach'].filter(role => canInviteRole(user, role, inviteForm.institutionId || institutionId))
+  const canInvite = invitableRoles.length > 0
+  const canWriteLogo = Boolean(institutionId) && (canDo('institutions.write') || canDo('platform.institutions.write'))
+  const canManageAccess = user.role === 'supervisor' && canDo('platform.users.write')
+  const backend = backendStatus || {}
+  const statusLabelKey = backend.labelKey || 'settings.backendLocalDemo'
+  const statusTone = backend.connected || backend.authenticated ? 'success' : backend.configured ? 'warning' : 'neutral'
+  const logoUrl = logoPreview || institution?.logo?.dataUrl || institution?.logoDataUrl || institution?.logoUrl || null
+
+  const addSectionRow = async event => {
+    event.preventDefault()
+    const result = await mutate((draft, actor) => addSection(draft, actor, sectionNameValue))
+    if (result.ok) {
+      setSectionNameValue('')
+      toast(t('settings.added'))
+    } else {
+      toast(result.error === 'duplicate' ? t('settings.duplicate') : t('errors.forbidden'), 'error')
+    }
+  }
+
+  const sendInvitation = async event => {
+    event.preventDefault()
+    setInviteError('')
+    setInviteToken('')
+    const result = await mutate((draft, actor) => createInvitation(draft, actor, {
+      name: inviteForm.name,
+      email: inviteForm.email,
+      role: inviteForm.role,
+      institutionId: inviteForm.institutionId || institutionId || null
+    }))
+    if (!result.ok) {
+      setInviteError(result.error === 'duplicate_account' || result.error === 'duplicate_invitation'
+        ? t('settings.duplicate')
+        : t(result.error === 'email' ? 'invitations.emailRequired' : 'errors.forbidden'))
+      return
+    }
+    setInviteToken(result.token)
+    setInviteForm({ name: '', email: '', role: 'coach', institutionId: institutionId || '' })
+    toast(t('invitations.sent'))
+  }
+
+  const invitationAction = async (action, id) => {
+    const result = await mutate((draft, actor) => {
+      if (action === 'approve') return approveMembership(draft, actor, id)
+      if (action === 'reject') return rejectMembership(draft, actor, id)
+      if (action === 'resend') return resendInvitation(draft, actor, id)
+      return cancelInvitation(draft, actor, id)
+    })
+    if (!result.ok) toast(t('errors.forbidden'), 'error')
+    else toast(t('common.saved'))
+  }
+
+  const uploadLogo = async event => {
+    event.preventDefault()
+    setLogoError('')
+    if (!logoFile) {
+      setLogoError(t('errors.requiredFields'))
+      return
+    }
+    const type = logoMimeFor(logoFile)
+    if (!type) {
+      setLogoError(t('settings.logoInvalid'))
+      return
+    }
+    if (logoFile.size > MAX_LOGO_SIZE) {
+      setLogoError(t('settings.logoSize'))
+      return
+    }
+    setLogoBusy(true)
+    try {
+      const dataUrl = await readAsDataUrl(logoFile)
+      const result = await mutate((draft, actor) => setInstitutionLogo(draft, actor, institutionId, {
+        fileName: logoFile.name,
+        mimeType: type,
+        size: logoFile.size,
+        dataUrl
+      }))
+      if (result.ok) {
+        const updated = result.institution || {}
+        setLogoPreview(updated.logo?.dataUrl || updated.logoDataUrl || updated.logoUrl || dataUrl)
+        setLogoFile(null)
+        toast(t('common.saved'))
+      } else if (result.error === 'size') {
+        setLogoError(t('settings.logoSize'))
+      } else if (result.error === 'type') {
+        setLogoError(t('settings.logoInvalid'))
+      } else {
+        setLogoError(t(result.error === 'forbidden' ? 'errors.forbidden' : 'errors.generic'))
+      }
+    } catch (err) {
+      console.error(err)
+      setLogoError(t('errors.generic'))
+    }
+    setLogoBusy(false)
+  }
+
+  const grantAccess = async event => {
+    event.preventDefault()
+    setAccessError('')
+    const result = await mutate((draft, actor) => updateUserInstitutionAccess(
+      draft, actor, accessUserId, accessInstitutionIds
+    ))
+    if (result.ok) {
+      refresh()
+      toast(t('common.saved'))
+    } else {
+      setAccessError(t(result.error === 'forbidden'
+        ? 'errors.forbidden'
+        : ['role', 'notfound'].includes(result.error)
+          ? 'settings.supervisorAccessHelp'
+          : 'errors.requiredFields'))
+    }
+  }
+
+  const reset = async () => {
+    if (!window.confirm(t('settings.resetConfirm'))) return
+    await resetDemoData()
+    refresh()
+    toast(t('settings.resetDone'))
+  }
+
+  const decisions = [
+    'settings.ownerDecision1', 'settings.ownerDecision2', 'settings.ownerDecision3',
+    'settings.ownerDecision4', 'settings.ownerDecision5', 'settings.ownerDecision6'
+  ]
+
+  return (
+    <div className="page">
+      <PageHeader title={t('settings.title')} subtitle={t('settings.subtitle')} />
+
+      <div className="grid-2">
+        <Card title={t('settings.institution')} subtitle={institutionName(institution, lang)}>
+          <div className="form-stack">
+            <Field label={t('app.institution')}>
+              <Input value={institutionName(institution, lang)} readOnly />
+            </Field>
+            {user.role === 'supervisor' ? (
+              <Field label={t('common.institution')} hint={t('settings.supervisorOnly')}>
+                <Select
+                  value={institutionOverride || ''}
+                  onChange={e => setInstitutionOverride(e.target.value || null)}
+                >
+                  <option value="">{t('common.none')}</option>
+                  {visibleInstitutions.map(item => (
+                    <option key={item.id} value={item.id}>{institutionName(item, lang)}</option>
+                  ))}
+                </Select>
+              </Field>
+            ) : null}
+            <Field label={t('settings.language')}>
+              <div className="lang-row">
+                {LANGUAGES.map(item => (
+                  <button
+                    key={item.code}
+                    type="button"
+                    className={`lang-pill ${lang === item.code ? 'active' : ''}`}
+                    onClick={() => setLang(item.code)}
+                  >
+                    <Globe2 size={14} /> {item.label}
+                  </button>
+                ))}
+              </div>
+            </Field>
+            <div className="inline-summary">
+              <span><Database size={14} /> <Badge tone={statusTone}>{t(statusLabelKey)}</Badge></span>
+            </div>
+            <p className="muted small">{t('settings.localPersistence')}</p>
+          </div>
+        </Card>
+
+        <Card title={t('settings.permissions')} subtitle={t('settings.roleHelp')}>
+          <div className="permission-box">
+            <div><ShieldCheck size={16} /> <strong>{t('role.coach')}</strong> — {t('tests.viewOnly')}</div>
+            <div><ShieldCheck size={16} /> <strong>{t('role.director')}</strong> / <strong>{t('role.admin')}</strong> — {t('barme.title')}, {t('nav.tests')}, {t('nav.students')}</div>
+            <div><ShieldCheck size={16} /> <strong>{t('role.supervisor')}</strong> — {t('settings.supervisorOnly')}</div>
+          </div>
+          <p className="muted small">{t('settings.roleHelp')}</p>
+          <p className="muted small">{t('settings.ownerDecision6')}</p>
+        </Card>
+      </div>
+
+      <div className="grid-2">
+        {(canWriteLogo || logoUrl) ? (
+          <Card title={t('settings.institutionLogo')} subtitle={t('settings.logoUpload')}>
+            {logoUrl ? (
+              <Field label={t('settings.logoPreview')}>
+                <img
+                  src={logoUrl}
+                  alt={t('settings.logoPreview')}
+                  style={{ maxWidth: 160, maxHeight: 96, objectFit: 'contain' }}
+                />
+              </Field>
+            ) : null}
+            {canWriteLogo ? (
+              <form className="form-stack" onSubmit={uploadLogo}>
+                <Field label={t('settings.logoUpload')} hint="PNG, JPG, WEBP — 2 MB">
+                  <input
+                    className="input"
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={e => setLogoFile(e.target.files?.[0] || null)}
+                  />
+                </Field>
+                {logoError ? <div className="form-error">{logoError}</div> : null}
+                <Button type="submit" icon={Building2} disabled={logoBusy || !logoFile}>{t('settings.logoUpload')}</Button>
+              </form>
+            ) : null}
+          </Card>
+        ) : null}
+
+        {canManageAccess ? (
+          <Card title={t('settings.supervisorAccess')} subtitle={t('settings.supervisorAccessHelp')}>
+            <form className="form-stack" onSubmit={grantAccess}>
+              <Field label={t('settings.accessUser')} required>
+                <Select
+                  value={accessUserId}
+                  onChange={e => {
+                    const nextId = e.target.value
+                    const target = supervisors.find(item => item.id === nextId)
+                    setAccessUserId(nextId)
+                    setAccessInstitutionIds(Array.isArray(target?.institutionAccess) ? [...target.institutionAccess] : [])
+                    setAccessError('')
+                  }}
+                  required
+                >
+                  <option value="">{t('common.select')}</option>
+                  {supervisors.map(item => (
+                    <option key={item.id} value={item.id}>{item.name} — {item.email}</option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label={t('settings.accessInstitutions')}>
+                <div>
+                  {(db.institutions || []).map(item => (
+                    <label key={item.id} style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 4 }}>
+                      <input
+                        type="checkbox"
+                        checked={accessInstitutionIds.includes(item.id)}
+                        onChange={e => setAccessInstitutionIds(current => (
+                          e.target.checked ? [...current, item.id] : current.filter(id => id !== item.id)
+                        ))}
+                      />
+                      <span>{institutionName(item, lang)}</span>
+                    </label>
+                  ))}
+                </div>
+              </Field>
+              <Button type="submit" icon={ShieldCheck} disabled={!accessUserId}>{t('settings.grantAccess')}</Button>
+              {accessError ? <div className="form-error">{accessError}</div> : null}
+            </form>
+            <p className="muted small">{t('settings.supervisorAccessHelp')}</p>
+          </Card>
+        ) : null}
+      </div>
+
+      <div className="grid-2">
+        {canDo('sections.write') ? (
+          <Card title={t('settings.sections')}>
+            {sections.length === 0 ? <Empty text={t('common.noData')} icon={Building2} /> : (
+              <ul className="list">
+                {sections.map(section => (
+                  <li key={section.id} className="list-row">
+                    <div>
+                      <strong>{sectionName(section, lang)}</strong>
+                      <small>{section.id.slice(0, 14)}</small>
+                    </div>
+                    <Badge tone="info">
+                      {(db.students || []).filter(s => s.sectionId === section.id && s.status !== 'archived').length} {t('nav.students')}
+                    </Badge>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <form className="inline-form" onSubmit={addSectionRow}>
+              <Input value={sectionNameValue} onChange={e => setSectionNameValue(e.target.value)} placeholder={t('settings.sectionName')} required />
+              <Button type="submit" icon={Plus}>{t('settings.addSection')}</Button>
+            </form>
+          </Card>
+        ) : null}
+
+        {canDo('users.write') ? (
+          <Card title={t('settings.users')}>
+            {users.length === 0 ? <Empty text={t('common.noData')} icon={Users} /> : (
+              <div className="table-wrap">
+                <table className="data-table compact">
+                  <thead>
+                    <tr><th>{t('settings.userName')}</th><th>{t('common.email')}</th><th>{t('common.role')}</th><th>{t('common.status')}</th></tr>
+                  </thead>
+                  <tbody>
+                    {users.map(item => (
+                      <tr key={item.id}>
+                        <td>{item.name}{item.id === user.id ? <Badge tone="info">{t('conversations.you')}</Badge> : null}</td>
+                        <td><small>{item.email}</small></td>
+                        <td><Badge tone={item.role === 'coach' ? 'neutral' : 'success'}>{t(`role.${item.role}`)}</Badge></td>
+                        <td><Badge tone={item.membershipStatus === 'active' ? 'success' : item.membershipStatus === 'pending' ? 'warning' : 'danger'}>{t(`invitations.${item.membershipStatus || 'active'}`)}</Badge></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <p className="muted small">{DEMO_PASSWORD}</p>
+          </Card>
+        ) : null}
+      </div>
+
+      <Card title={t('invitations.title')} subtitle={t('invitations.subtitle')}>
+        {canInvite ? (
+          <form className="form-grid" onSubmit={sendInvitation}>
+            <Field label={t('settings.userName')} required>
+              <Input value={inviteForm.name} onChange={e => setInviteForm({ ...inviteForm, name: e.target.value })} required />
+            </Field>
+            <Field label={t('common.email')} required>
+              <Input type="email" value={inviteForm.email} onChange={e => setInviteForm({ ...inviteForm, email: e.target.value })} required />
+            </Field>
+            <Field label={t('invitations.role')} required>
+              <Select value={inviteForm.role} onChange={e => setInviteForm({ ...inviteForm, role: e.target.value })}>
+                {invitableRoles.map(role => <option key={role} value={role}>{t(`role.${role}`)}</option>)}
+              </Select>
+            </Field>
+            {user.role === 'supervisor' ? (
+              <Field label={t('invitations.institution')} required>
+                <Select value={inviteForm.institutionId} onChange={e => setInviteForm({ ...inviteForm, institutionId: e.target.value })} required>
+                  <option value="">{t('common.select')}</option>
+                  {(db.institutions || []).map(item => (
+                    <option key={item.id} value={item.id}>{institutionName(item, lang)}</option>
+                  ))}
+                </Select>
+              </Field>
+            ) : null}
+            <div className="form-actions">
+              <Button type="submit" icon={UserPlus}>{t('invitations.send')}</Button>
+            </div>
+            {inviteError ? <div className="form-error">{inviteError}</div> : null}
+            {inviteToken ? (
+              <div className="token-box">
+                <p className="muted small">{t('invitations.tokenOnce')}</p>
+                <code dir="ltr">{inviteToken}</code>
+              </div>
+            ) : null}
+          </form>
+        ) : null}
+
+        {invitations.length > 0 ? (
+          <div className="table-wrap">
+            <table className="data-table compact">
+              <thead><tr><th>{t('common.email')}</th><th>{t('common.role')}</th><th>{t('common.status')}</th><th>{t('common.actions')}</th></tr></thead>
+              <tbody>
+                {invitations.map(item => (
+                  <tr key={item.id}>
+                    <td><small dir="auto">{item.email}</small></td>
+                    <td>{t(`role.${item.role}`)}</td>
+                    <td><Badge tone={item.status === 'sent' ? 'warning' : item.status === 'accepted' ? 'success' : 'neutral'}>{t(`invitations.${item.status}`)}</Badge></td>
+                    <td>
+                      <div className="row-actions">
+                        {item.status !== 'accepted' ? <Button size="sm" variant="ghost" onClick={() => invitationAction('resend', item.id)}>{t('invitations.resend')}</Button> : null}
+                        {item.status !== 'accepted' && item.status !== 'cancelled' ? <Button size="sm" variant="ghost" onClick={() => invitationAction('cancel', item.id)}>{t('invitations.cancel')}</Button> : null}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+
+        {canManageAccess ? (
+          <div className="stack-list">
+            <h3>{t('invitations.pendingMembers')}</h3>
+            {pendingMembers.length === 0 ? <Empty text={t('common.noData')} icon={Users} /> : pendingMembers.map(member => (
+              <div key={member.id} className="list-row">
+                <div className="row-main">
+                  <strong>{member.name}</strong>
+                  <small>{member.email} · {t(`role.${member.role}`)}</small>
+                </div>
+                <div className="row-actions">
+                  <Button size="sm" onClick={() => invitationAction('approve', member.id)}>{t('invitations.approve')}</Button>
+                  <Button size="sm" variant="danger" onClick={() => invitationAction('reject', member.id)}>{t('invitations.reject')}</Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </Card>
+
+      <Card title={t('settings.ownerDecisions')}>
+        <ul className="decision-list">
+          {decisions.map(key => (
+            <li key={key}><ShieldCheck size={15} /> {t(key)}</li>
+          ))}
+        </ul>
+      </Card>
+
+      {user.role === 'supervisor' ? (
+        <Card title={t('settings.about')}>
+          <div className="form-stack">
+            <p className="muted small">{t('settings.localPersistence')}</p>
+            <Button variant="danger" icon={RotateCcw} onClick={reset}>{t('settings.resetDemo')}</Button>
+          </div>
+        </Card>
+      ) : null}
+
+    </div>
+  )
+}

@@ -1,0 +1,184 @@
+// Single source of truth for the PERFORMANCE SPORTIVE permission model.
+//
+// Official roles (2026-11-22):
+//   supervisor  - platform-level administration. It has NO automatic access to
+//                 institutional records, private coach notebooks or
+//                 conversations. Explicit institution access and an active
+//                 institution scope are always required.
+//   director    - institution-level management, including training years,
+//                 BARÈME SUR 20, programs, official results and cancellations.
+//   admin       - institutional data operations; read-only on training years.
+//   coach       - read-only institutional data, with private notebook ownership
+//                 plus the two institutional write exceptions: Hooper and
+//                 attendance/absence reasons.
+//
+// Legacy `manager` accounts are normalized to `director` by the data layer.
+// The old role value is retained only as historical metadata and is never
+// exposed as a selectable role.
+
+export const ROLE_KEYS = Object.freeze(['supervisor', 'director', 'admin', 'coach'])
+
+/** Normalize any legacy role value without losing the original for audit. */
+export function normalizeRole(role) {
+  return role === 'manager' ? 'director' : role
+}
+
+const INSTITUTIONAL_DATA_ACTIONS = [
+  'students.write',
+  'students.delete',
+  'sections.write',
+  'attendance.write',
+  'sessions.write',
+  'tests.write',
+  'barme.write',
+  'results.write',
+  'hooper.write',
+  'measurements.write',
+  'programs.write',
+  'notes.write',
+  'reports.export',
+  'conversations.write'
+]
+
+// View-only actions are intentionally separate from export/write actions.
+const INSTITUTIONAL_VIEW_ACTIONS = ['reports.view', 'years.view']
+
+const DIRECTOR_ONLY_ACTIONS = ['years.write', 'tests.cancel', 'institutions.write']
+const ADMIN_OPERATIONAL_ACTIONS = ['bulk.write', 'users.write', 'invitations.write']
+
+const DIRECTOR_PERMISSIONS = [
+  ...INSTITUTIONAL_DATA_ACTIONS,
+  ...INSTITUTIONAL_VIEW_ACTIONS,
+  ...ADMIN_OPERATIONAL_ACTIONS,
+  ...DIRECTOR_ONLY_ACTIONS
+]
+
+const ADMIN_PERMISSIONS = [
+  ...INSTITUTIONAL_DATA_ACTIONS,
+  ...INSTITUTIONAL_VIEW_ACTIONS,
+  ...ADMIN_OPERATIONAL_ACTIONS
+]
+
+export const PERMISSIONS = Object.freeze({
+  supervisor: Object.freeze([
+    'platform.institutions.write',
+    'platform.users.write',
+    'platform.invitations.write',
+    'platform.audit.read',
+    'reports.view',
+    'years.view',
+    'programs.write'
+  ]),
+  director: Object.freeze(DIRECTOR_PERMISSIONS),
+  admin: Object.freeze(ADMIN_PERMISSIONS),
+  coach: Object.freeze([
+    ...INSTITUTIONAL_VIEW_ACTIONS,
+    'hooper.write',
+    'attendance.write',
+    'notebook.write'
+  ])
+})
+
+// Kept as an empty frozen object for compatibility with older callers.
+export const LEGACY_BLOCKED_ACTIONS = Object.freeze({})
+
+export const ROLE_LABEL_KEYS = Object.freeze({
+  supervisor: 'role.supervisor',
+  director: 'role.director',
+  admin: 'role.admin',
+  coach: 'role.coach'
+})
+
+/** Pending/rejected members must never receive a permission. */
+export function isMembershipActive(user) {
+  if (!user) return false
+  const status = user.membershipStatus || 'active'
+  return status === 'active'
+}
+
+export function can(user, action) {
+  if (!isMembershipActive(user)) return false
+  const role = normalizeRole(user.role)
+  const list = PERMISSIONS[role] || []
+  return list.includes(action)
+}
+
+export function isInstitutionRole(user) {
+  if (!user) return false
+  return ['director', 'admin', 'coach'].includes(normalizeRole(user.role))
+}
+
+export function isPlatformSupervisor(user) {
+  return Boolean(user) && normalizeRole(user.role) === 'supervisor'
+}
+
+/**
+ * Return true only when `user` is explicitly authorised for `institutionId`.
+ * A platform supervisor receives no implicit institutional access.
+ */
+export function canAccessInstitution(user, institutionId, override = null) {
+  if (!isMembershipActive(user) || !institutionId) return false
+  const role = normalizeRole(user.role)
+  if (isInstitutionRole(user)) return user.institutionId === institutionId
+  if (isPlatformSupervisor(user) || role === 'supervisor') {
+    const explicit = Array.isArray(user.institutionAccess) ? user.institutionAccess : []
+    return explicit.includes(institutionId) && (!override || override === institutionId)
+  }
+  return false
+}
+
+/**
+ * Resolve the institution for a domain mutation. Client-supplied institution
+ * IDs are never trusted for institution-scoped roles.
+ */
+export function mutationInstitutionId(user, requestedId = null, override = null) {
+  if (!isMembershipActive(user)) return null
+  const role = normalizeRole(user.role)
+  if (isInstitutionRole(user)) {
+    if (requestedId && requestedId !== user.institutionId) return null
+    return user.institutionId
+  }
+  if (role === 'supervisor') {
+    const target = override || requestedId
+    return canAccessInstitution(user, target, override) ? target : null
+  }
+  return null
+}
+
+export function visibleInstitutionIds(user) {
+  if (!isMembershipActive(user)) return []
+  const role = normalizeRole(user.role)
+  if (isInstitutionRole(user)) return user.institutionId ? [user.institutionId] : []
+  if (role === 'supervisor') return Array.isArray(user.institutionAccess) ? [...user.institutionAccess] : []
+  return []
+}
+
+export function isReadOnlyRole(user) {
+  return Boolean(user) && normalizeRole(user.role) === 'coach'
+}
+
+/**
+ * Exact invitation authority matrix. A role above the inviter is never allowed
+ * and institution users are confined to their own institution.
+ */
+export function canInviteRole(user, targetRole, institutionId = null) {
+  if (!isMembershipActive(user)) return false
+  const role = normalizeRole(user.role)
+  const invitedRole = normalizeRole(targetRole)
+  if (!ROLE_KEYS.includes(invitedRole)) return false
+  if (role === 'supervisor') {
+    return ['director', 'admin', 'coach'].includes(invitedRole)
+  }
+  if (role === 'director') {
+    if (institutionId && user.institutionId !== institutionId) return false
+    return ['admin', 'coach'].includes(invitedRole)
+  }
+  if (role === 'admin') {
+    if (institutionId && user.institutionId !== institutionId) return false
+    return invitedRole === 'coach'
+  }
+  return false
+}
+
+export const COACH_INSTITUTIONAL_WRITE_EXCEPTIONS = Object.freeze(['hooper.write', 'attendance.write'])
+export const COACH_PRIVATE_ACTIONS = Object.freeze(['notebook.write'])
