@@ -1,0 +1,26 @@
+# =============================================================================
+# HISTORICAL / DISABLED — DO NOT USE FOR DEPLOYMENT
+# =============================================================================
+# This file is retained only as provenance. It is NOT an active configuration.
+# `sport02` and `src/worker.js` below are stale legacy values; src/worker.js does
+# not exist in this project. The single authoritative config is wrangler.jsonc
+# (name: sport-performance, compatibility_date: 2026-11-09, static assets only).
+# No Cloudflare deployment or remote change has been performed.
+# Every legacy setting is commented out so it cannot be mistaken for active.
+#
+# name = "sport02"
+# main = "src/worker.js"
+# compatibility_date = "2024-12-01"
+#
+# [assets]
+# directory = "./dist"
+# binding = "ASSETS"
+# not_found_handling = "single-page-application"
+#
+# # Environment variables must be set in the Cloudflare dashboard (never commit .env)
+# # Required: VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY
+#
+# # NOTE: Cloudflare Pages settings (if using Pages instead of Workers):
+# #   Build command: npm run build
+# #   Build output directory: dist
+# #   Root directory: /

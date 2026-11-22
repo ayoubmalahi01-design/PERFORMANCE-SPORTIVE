@@ -150,8 +150,8 @@ check('Supabase client fails closed without unfiltered fallback',
   /isSupabaseMode\(\)/.test(supabaseClient) &&
   /getBackendStatus\(\)/.test(supabaseClient) &&
   /auth\.getUser\(\)/.test(supabaseClient) &&
-  /app\.my_context/.test(supabaseClient),
-  'explicit scope required; no service role; live status only after Auth + context')
+  /\.schema\(['\x27]app['\x27]\)\.rpc\(['\x27]my_context['\x27]\)/.test(supabaseClient),
+  'explicit scope required; no service role; live status via schema-scoped RPC')
 
 const backendSource = read('src/lib/db.js')
 check('backend status never claims authentication',
@@ -177,7 +177,7 @@ check('pages use the new non-destructive domain APIs',
   ['requestTrainingYearDeletion', 'replaceProgram', 'archiveProgram', 'setInstitutionLogo', 'updateUserInstitutionAccess']
     .every(api => pagesSource.includes(api)))
 
-const sqlPreparation = read('../database/migrations/003_consolidated_supabase_preparation.sql')
+const sqlPreparation = read('reference/database/migrations/003_consolidated_supabase_preparation.sql')
 check('consolidated SQL is explicitly preparation-only',
   /NOT EXECUTED/i.test(sqlPreparation.slice(0, 4000)) && /LOCAL PREPARATION ONLY/i.test(sqlPreparation.slice(0, 4000)))
 
@@ -190,8 +190,8 @@ const placeholderKey = 'REPLACE_WITH_SUPABASE_ANON_KEY'
 // Built in two parts so this verifier does not re-detect its own scan token.
 const oldReference = ['xbjthetphq', 'xdhwufkmly'].join('')
 
-const sql003 = read('../database/migrations/003_consolidated_supabase_preparation.sql')
-const sql004 = read('../database/migrations/004_role_invitation_status_retention_addendum.sql')
+const sql003 = read('reference/database/migrations/003_consolidated_supabase_preparation.sql')
+const sql004 = read('reference/database/migrations/004_role_invitation_status_retention_addendum.sql')
 const permissionsSource = read('src/lib/permissions.js')
 const calcSource = read('src/lib/calc.js')
 const i18nSource = read('src/lib/i18n.js')
@@ -215,17 +215,17 @@ check('environment: new reference and placeholder-only anon key',
 // 26. The obsolete project reference is absent from every active owned file.
 const activeOwnedFiles = [
   '.env', '.env.example', 'README.md', 'README_AR.md', 'index.html',
-  '../LOCAL_PREPARATION_ADDENDUM_2026-11-22.md',
-  '../database/migrations/README.md',
-  '../database/migrations/001_performance_sportive_additive.sql',
-  '../database/migrations/002_role_model_sur20_features.sql',
-  '../database/migrations/002_STAGING_NOTES.md',
-  '../database/migrations/003_consolidated_supabase_preparation.sql',
-  '../database/migrations/003_CONSOLIDATED_NOTES.md',
-  '../database/migrations/004_role_invitation_status_retention_addendum.sql',
-  '../database/migrations/004_ROLE_INVITATION_STATUS_RETENTION_NOTES.md',
-  '../cloudflare/configuration/wrangler.jsonc',
-  '../cloudflare/configuration/wrangler.toml',
+  'reference/LOCAL_PREPARATION_ADDENDUM_2026-11-22.md',
+  'reference/database/migrations/README.md',
+  'reference/database/migrations/001_performance_sportive_additive.sql',
+  'reference/database/migrations/002_role_model_sur20_features.sql',
+  'reference/database/migrations/002_STAGING_NOTES.md',
+  'reference/database/migrations/003_consolidated_supabase_preparation.sql',
+  'reference/database/migrations/003_CONSOLIDATED_NOTES.md',
+  'reference/database/migrations/004_role_invitation_status_retention_addendum.sql',
+  'reference/database/migrations/004_ROLE_INVITATION_STATUS_RETENTION_NOTES.md',
+  'reference/cloudflare/configuration/wrangler.jsonc',
+  'reference/cloudflare/configuration/wrangler.toml',
   ...walk('src', ['.js', '.jsx', '.css']),
   ...walk('tests', ['.js', '.mjs']),
   ...walk('public', ['.js', '.webmanifest', '.html'])
@@ -346,9 +346,9 @@ const storagePolicyNames = [...sql003.matchAll(/create\s+policy\s+"([^"]+)"\s+on
   .map(match => match[1])
 const programsDeletePolicies = storagePolicyNames.filter(name => /program/i.test(name) && /delete/i.test(name))
 const storageDocs = [
-  read('../database/migrations/003_CONSOLIDATED_NOTES.md'),
-  read('../database/migrations/README.md'),
-  read('../database/migrations/004_ROLE_INVITATION_STATUS_RETENTION_NOTES.md')
+  read('reference/database/migrations/003_CONSOLIDATED_NOTES.md'),
+  read('reference/database/migrations/README.md'),
+  read('reference/database/migrations/004_ROLE_INVITATION_STATUS_RETENTION_NOTES.md')
 ].join('\n')
 check('storage: seven SQL policies and no training-programs DELETE',
   storagePolicyNames.length === 7 &&
@@ -360,7 +360,7 @@ check('storage: seven SQL policies and no training-programs DELETE',
     programsDeletePolicies })
 
 // 37. wrangler.jsonc is valid and is the single active Cloudflare config.
-const wranglerJsonc = read('../cloudflare/configuration/wrangler.jsonc')
+const wranglerJsonc = read('reference/cloudflare/configuration/wrangler.jsonc')
 const activeJsonc = wranglerJsonc
   .split(/\r?\n/)
   .map(line => line.replace(/\/\/.*$/, '').trim())
@@ -385,7 +385,7 @@ check('cloudflare: authoritative jsonc is static-only',
     hasMain: cloudflareConfig ? Object.hasOwn(cloudflareConfig, 'main') : null })
 
 // 38. The legacy wrangler.toml cannot be mistaken for an active config.
-const wranglerToml = read('../cloudflare/configuration/wrangler.toml')
+const wranglerToml = read('reference/cloudflare/configuration/wrangler.toml')
 const activeTomlLines = wranglerToml
   .split(/\r?\n/)
   .map(line => line.trim())
@@ -401,7 +401,7 @@ check('cloudflare: legacy wrangler.toml is fully disabled',
 // 39. User-facing documentation states the local-only preparation boundaries.
 const preparationDocs = [
   read('README.md'), read('README_AR.md'),
-  read('../LOCAL_PREPARATION_ADDENDUM_2026-11-22.md')
+  read('reference/LOCAL_PREPARATION_ADDENDUM_2026-11-22.md')
 ].join('\n')
 check('documentation: local-only state, no deploy/email and ZIP exclusions',
   preparationDocs.includes(newReference) &&

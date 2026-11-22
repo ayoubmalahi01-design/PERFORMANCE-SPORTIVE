@@ -1,17 +1,17 @@
-// Builds the self-contained Supabase SQL file and the final distributable ZIP.
+// Regenerates the single-file Supabase SQL package from the numbered migrations.
+// This new clean project treats supabase/migrations/0001-0011 as the only source
+// of truth; the generated MASTER_SETUP.sql is never edited by hand.
 // Local file work only: no network, no SQL execution, no Supabase connection.
-// Run from application/: node scripts/build-supabase-package.mjs
+// Run from the project root: node scripts/build-supabase-package.mjs
 
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import JSZip from 'jszip'
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const packageDir = path.join(appDir, 'supabase')
 const migrationsDir = path.join(packageDir, 'migrations')
 const masterSqlPath = path.join(packageDir, 'MASTER_SETUP.sql')
-const zipPath = path.join(appDir, 'PERFORMANCE-SPORTIVE-SUPABASE-FINAL-PACKAGE.zip')
 
 const projectRef = 'dnauaplmyccplqxfjzur'
 const projectUrl = `https://${projectRef}.supabase.co`
@@ -69,41 +69,9 @@ const footer = `-- =============================================================
 `
 fs.writeFileSync(masterSqlPath, header + parts.join('\n') + footer, 'utf8')
 
-// --- ZIP ---------------------------------------------------------------------
-const zip = new JSZip()
-const skipped = []
-const addDirectory = (relativeDir) => {
-  const full = path.join(packageDir, relativeDir)
-  for (const entry of fs.readdirSync(full, { withFileTypes: true })) {
-    const relative = path.posix.join(relativeDir, entry.name)
-    const absolute = path.join(full, entry.name)
-    if (entry.isDirectory()) {
-      addDirectory(relative)
-      continue
-    }
-    if (!entry.isFile() || entry.name === '.env' ||
-        /\.tmp$|~$|\.DS_Store$/i.test(entry.name)) {
-      skipped.push(relative)
-      continue
-    }
-    zip.file(`supabase/${relative}`, fs.readFileSync(absolute))
-  }
-}
-addDirectory('')
-
-const buffer = await zip.generateAsync({
-  type: 'nodebuffer',
-  compression: 'DEFLATE',
-  compressionOptions: { level: 6 }
-})
-fs.writeFileSync(zipPath, buffer)
-
 console.log(JSON.stringify({
-  masterSetup: path.relative(appDir, masterSqlPath),
+  masterSetup: 'supabase/MASTER_SETUP.sql',
   masterSetupBytes: fs.statSync(masterSqlPath).size,
   migrations,
-  zip: path.relative(appDir, zipPath),
-  zipBytes: buffer.length,
-  zipEntries: Object.keys(zip.files).length,
-  skipped
+  note: 'SQL-only regeneration; the final distributable ZIP is built by scripts/build-final-zip.mjs'
 }, null, 2))
