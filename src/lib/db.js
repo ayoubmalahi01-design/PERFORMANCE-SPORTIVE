@@ -2918,6 +2918,79 @@ export function usersForInstitution(db, institutionId) {
 const INSTITUTION_LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp']
 const MAX_LOGO_BYTES = 2 * 1024 * 1024
 
+// ---------------------------------------------------------------------------
+// Platform institution creation
+//
+// A supervisor may register an institution even when the table is empty. The
+// permission is platform-scoped, so no institution scope or override is needed
+// here. The creator receives an explicit access row for the NEW institution
+// only; existing institutions remain accessible only when explicitly granted.
+// The same validation is shared by the local domain path and the Supabase
+// adapter so both modes enforce identical rules.
+// ---------------------------------------------------------------------------
+
+const INSTITUTION_CODE_RE = /^[A-Z0-9][A-Z0-9._-]{1,39}$/
+
+/** Validate and build an institution record without mutating the database. */
+export function prepareInstitution(db, actor, data = {}) {
+  if (!isPlatformSupervisor(actor) || !can(actor, 'platform.institutions.write')) {
+    return { ok: false, error: 'forbidden' }
+  }
+  const nameAr = String(data.nameAr ?? data.name ?? '').trim()
+  const nameFr = String(data.nameFr ?? '').trim()
+  const nameEn = String(data.nameEn ?? '').trim()
+  const code = String(data.code ?? '').trim().toUpperCase()
+
+  if (!nameAr || !code) return { ok: false, error: 'required' }
+  if ([nameAr, nameFr, nameEn].some(value => value.length > 120)) return { ok: false, error: 'length' }
+  if (!INSTITUTION_CODE_RE.test(code)) return { ok: false, error: 'code' }
+  if ((db?.institutions || []).some(item => String(item.code || '').trim().toUpperCase() === code)) {
+    return { ok: false, error: 'duplicate' }
+  }
+
+  const now = nowISO()
+  return {
+    ok: true,
+    institution: {
+      id: uid('inst'),
+      code,
+      nameAr,
+      nameFr,
+      nameEn,
+      createdAt: now,
+      createdBy: actor.id || null,
+      updatedAt: now
+    }
+  }
+}
+
+/** Create an institution and grant the creator explicit access to it only. */
+export function createInstitution(db, actor, data = {}) {
+  const prepared = prepareInstitution(db, actor, data)
+  if (!prepared.ok) return prepared
+  const institution = prepared.institution
+
+  db.institutions = Array.isArray(db.institutions) ? db.institutions : []
+  db.institutions.push(institution)
+
+  const target = (db.users || []).find(item => item.id === actor.id && item.role === 'supervisor')
+  if (target) {
+    target.institutionAccess = [...new Set([
+      ...(Array.isArray(target.institutionAccess) ? target.institutionAccess : []),
+      institution.id
+    ])]
+  }
+
+  pushAudit(db, actor, {
+    institutionId: null,
+    action: 'create',
+    entity: 'institution',
+    entityId: institution.id,
+    newValue: { code: institution.code, nameAr: institution.nameAr }
+  })
+  return { ok: true, institution, user: target || null }
+}
+
 /** Institution logo is institution-scoped and separate from the global app icon. */
 export function setInstitutionLogo(db, actor, institutionId, fileData) {
   const allowed = can(actor, 'institutions.write') || can(actor, 'platform.institutions.write')

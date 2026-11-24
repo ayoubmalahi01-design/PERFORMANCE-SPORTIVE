@@ -37,7 +37,7 @@ stable
 security definer
 set search_path = ''
 as $$
-  select p.role
+  select p.platform_role
   from public.profiles p
   where p.id = auth.uid()
 $$;
@@ -94,7 +94,7 @@ as $$
   from public.institution_memberships m
   where m.user_id = auth.uid()
     and m.status = 'active'
-    and app_private.current_role() <> 'supervisor'
+    and app_private.current_role() is distinct from 'supervisor'::public.app_role
   union
   -- Supervisors receive only explicitly granted institutions.
   select s.institution_id
@@ -117,9 +117,57 @@ as $$
     and exists (
       select 1
       from app_private.accessible_institution_ids() x
-      where x.institution_id = p_institution_id
+      where x = p_institution_id
     )
 $$;
+
+create or replace function app_private.role_for_institution(p_institution_id uuid)
+returns public.app_role
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select case
+    when app_private.current_role() = 'supervisor'::public.app_role then
+      case when exists (
+        select 1 from public.supervisor_institution_access s
+        where s.user_id = auth.uid() and s.institution_id = p_institution_id
+      ) then 'supervisor'::public.app_role else null::public.app_role end
+    else (
+      select m.role
+      from public.institution_memberships m
+      where m.user_id = auth.uid()
+        and m.institution_id = p_institution_id
+        and m.status = 'active'
+      limit 1
+    )
+  end
+$$;
+
+create or replace function app_private.has_permission(
+  p_permission text,
+  p_institution_id uuid
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select app_private.is_active_user()
+    and app_private.can_access_institution(p_institution_id)
+    and coalesce((
+      select p_permission = any(rp.permissions)
+      from app_private.role_permissions rp
+      where rp.role = app_private.role_for_institution(p_institution_id)
+    ), false)
+$$;
+
+comment on function app_private.role_for_institution(uuid) is
+  'Returns the authenticated user role only within the requested active institution; platform role remains separate.';
+comment on function app_private.has_permission(text, uuid) is
+  'Institution-scoped permission check. Never infers an institution role from profiles.platform_role.';
 
 create or replace function app_private.can_invite_role(
   p_target_role public.app_role,
@@ -136,10 +184,13 @@ as $$
     and p_target_role <> 'supervisor'
     and p_institution_id is not null
     and app_private.can_access_institution(p_institution_id)
-    and case app_private.current_role()
-      when 'supervisor' then p_target_role in ('director', 'admin', 'coach')
-      when 'director' then p_target_role in ('admin', 'coach')
-      when 'admin' then p_target_role = 'coach'
+    and case
+      when app_private.current_role() = 'supervisor'::public.app_role
+        then p_target_role in ('director', 'admin', 'coach')
+      when app_private.role_for_institution(p_institution_id) = 'director'::public.app_role
+        then p_target_role in ('admin', 'coach')
+      when app_private.role_for_institution(p_institution_id) = 'admin'::public.app_role
+        then p_target_role = 'coach'
       else false
     end
 $$;

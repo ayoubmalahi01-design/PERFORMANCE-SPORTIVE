@@ -36,18 +36,18 @@ it does **not** mean live behavior was verified.
 | Service-role bypass | No service-role path in SQL/frontend/config |
 | V6 public asset bucket | Replaced by two private buckets and 7 policies |
 | Unnarrowed 003 SELECT policies | Fresh policies written per operation |
-| 004 supervisor/membership contradiction | Resolved structurally: platform role + explicit grants |
+| 004 supervisor/membership contradiction | Resolved structurally: platform role + explicit grants or creator-derived access |
 | Browser permissions as boundary | DB helpers/policies authoritative |
 | Quarantined conflicting SQL | Excluded from new implementation |
 
 ## 3. Open risks that keep production-readiness false
 
-1. No SQL parse/application or catalog diff.
+1. Hosted additive migrations 0012–0014 were applied and catalog-verified; a clean disposable-database reset and full schema diff remain untested.
 2. No live two-institution RLS isolation test.
 3. No live Auth/invitation test.
 4. No live Storage policy test.
 5. No Edge/email delivery configuration.
-6. No backup, recovery, monitoring, or performance verification.
+6. No backup/recovery rehearsal or load/latency benchmark; Supabase advisors were reviewed after the migrations.
 7. Several workflow decisions remain owner-owned (see `UNRESOLVED_DECISIONS.md`).
 
 ## 4. Conclusion

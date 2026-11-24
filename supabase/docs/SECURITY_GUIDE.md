@@ -7,10 +7,13 @@ Status: **local design review only — no live RLS/Auth/Storage test executed**
 - Institution isolation is enforced by RLS predicates and SECURITY DEFINER
   helpers, not by hiding buttons in the UI.
 - Client roles have broad default privileges revoked; access is granted per
-  table and per operation. No `FOR ALL` policy and no RLS disabling exists.
+  table and per operation. No `FOR ALL` policy and no RLS disabling exists. The internal
+  `app_private.role_permissions` catalog intentionally has RLS with no client
+  policy; SECURITY DEFINER helpers read it.
 - `profiles` has no `institution_id`; membership is per institution through
-  `institution_memberships`. A platform supervisor has no automatic data access
-  and needs an explicit `supervisor_institution_access` grant.
+  `institution_memberships`. A platform supervisor has no broad automatic data
+  access; scope is limited to explicit `supervisor_institution_access` grants or
+  immutable creator-derived access to institutions they created.
 - Pending/rejected memberships fail closed in both helpers and policies.
 
 ## 2. Sensitive tables

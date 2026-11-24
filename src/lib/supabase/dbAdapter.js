@@ -10,7 +10,7 @@ import { getContext } from './authService.js'
 import { createRepositories } from './repositories.js'
 import { requireClient } from './errors.js'
 import { normalizeRole } from '../permissions.js'
-import { normalizeDB } from '../db.js'
+import { normalizeDB, prepareInstitution } from '../db.js'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -308,13 +308,20 @@ function replaceIds(value, map, seen = new WeakSet()) {
 }
 
 function mapUser({ authUser, profile, context, memberships, accessRows, institutions }) {
-  const role = normalizeRole(profile?.role || context?.role || 'coach')
   const relevant = (memberships || []).filter(item => item.user_id === authUser.id)
   const membership = relevant.find(item => item.status === 'active')
     || relevant.find(item => item.status === 'pending')
     || relevant.find(item => item.status === 'rejected')
     || relevant[0]
-  const institutionAccess = (accessRows || []).map(item => item.institution_id).filter(Boolean)
+  const role = normalizeRole(
+    profile?.platform_role || profile?.role || membership?.role || context?.role || 'coach'
+  )
+  const explicitAccess = (accessRows || []).map(item => item.institution_id).filter(Boolean)
+  const createdAccess = (institutions || [])
+    .filter(item => item.createdBy === authUser.id)
+    .map(item => item.id)
+    .filter(Boolean)
+  const institutionAccess = Array.from(new Set([...explicitAccess, ...createdAccess]))
   const contextInstitutions = Array.isArray(context?.institution_ids) ? context.institution_ids : []
   const institutionId = membership?.institution_id || institutionAccess[0] || contextInstitutions[0] || null
   return {
@@ -383,6 +390,13 @@ export async function loadSnapshot() {
     existing.push(access.institution_id)
     accessByUser.set(access.user_id, existing)
   }
+  const createdInstitutionsByUser = new Map()
+  for (const institution of tableRequests.institutions || []) {
+    if (!institution.created_by) continue
+    const existing = createdInstitutionsByUser.get(institution.created_by) || []
+    existing.push(institution.id)
+    createdInstitutionsByUser.set(institution.created_by, existing)
+  }
 
   const db = {
     version: 2,
@@ -397,10 +411,15 @@ export async function loadSnapshot() {
         ...fromRemote({
           from: { full_name: 'name', created_at: 'createdAt', updated_at: 'updatedAt' }
         }, row),
-        role: normalizeRole(row.role),
-        membershipStatus: membership?.status || (row.role === 'supervisor' ? 'active' : 'pending'),
-        institutionId: membership?.institution_id || (accessByUser.get(row.id) || [])[0] || null,
-        institutionAccess: accessByUser.get(row.id) || [],
+        role: normalizeRole(row.platform_role || row.role || membership?.role),
+        membershipStatus: membership?.status
+          || ((row.platform_role || row.role) === 'supervisor' ? 'active' : 'pending'),
+        institutionId: membership?.institution_id || (accessByUser.get(row.id) || [])[0]
+          || (createdInstitutionsByUser.get(row.id) || [])[0] || null,
+        institutionAccess: Array.from(new Set([
+          ...(accessByUser.get(row.id) || []),
+          ...(createdInstitutionsByUser.get(row.id) || [])
+        ])),
         membershipId: membership?.id || null
       }
     })
@@ -432,6 +451,39 @@ export async function loadSnapshot() {
     context,
     status: await getBackendStatus()
   }
+}
+
+/**
+ * Register a new institution in Supabase mode through one atomic RPC.
+ *
+ * Every authorization decision is made in SQL from auth.uid(): supervisor role,
+ * platform.institutions.write, creator attribution and institution scope. The
+ * browser supplies only the four display fields. created_by is not sent, no
+ * supervisor_institution_access row is inserted, and no second RPC is used for
+ * seeding. A failure inside the RPC rolls back the institution insert and its
+ * defaults together.
+ */
+export async function createInstitutionRemote(db, actor, data = {}) {
+  if (!isSupabaseMode()) throw new Error('supabase_mode_required')
+  const client = requireClient(getSupabase())
+  const prepared = prepareInstitution(db, actor, data)
+  if (!prepared.ok) {
+    const error = new Error(prepared.error)
+    error.code = prepared.error
+    throw error
+  }
+
+  const repos = createRepositories(client)
+  repos.client = client
+  const row = await repos.createInstitution({
+    code: prepared.institution.code,
+    nameAr: prepared.institution.nameAr,
+    nameFr: prepared.institution.nameFr,
+    nameEn: prepared.institution.nameEn
+  })
+
+  const config = TABLES.find(item => item.domain === 'institutions')
+  return { ...prepared.institution, ...fromRemote(config, row) }
 }
 
 async function uploadInstitutionLogo(repos, institutionId, logo) {
@@ -522,17 +574,37 @@ export async function persistMutations(draft, previous) {
     if (removed.length) await repos.deleteRows(config.table, removed)
     if (!changed.length) continue
 
+    if (config.domain === 'institutions') {
+      // Direct institution insertion is disabled. Creation must use the atomic
+      // app.create_institution RPC so creator attribution and seeding cannot be
+      // split into separate, partially successful client operations.
+      if (changed.some(({ previous: before }) => !before)) {
+        const error = new Error('institution_creation_requires_rpc')
+        error.code = 'institution_creation_requires_rpc'
+        throw error
+      }
+      const updates = []
+      for (const { row, previous: before } of changed) {
+        const remote = toRemote(config, row, before ? toRemote(config, before) : null)
+        if (row.logo?.dataUrl && String(row.logo.dataUrl).startsWith('data:')) {
+          remote.logo_path = await uploadInstitutionLogo(repos, row.id, row.logo)
+        }
+        // created_by is immutable and was already verified by the database
+        // trigger. Do not include it in an UPDATE payload.
+        delete remote.created_by
+        delete remote.created_at
+        updates.push(remote)
+      }
+      await repos.updateRows(config.table, updates)
+      continue
+    }
+
     const rows = []
     for (const { row, previous: before } of changed) {
       const remote = toRemote(config, row, before ? toRemote(config, before) : null)
       if (config.domain === 'programs') {
         if (typeof row.dataUrl === 'string' && row.dataUrl.startsWith('data:')) {
           remote.storage_path = await uploadProgramFile(repos, row)
-        }
-      }
-      if (config.domain === 'institutions') {
-        if (row.logo?.dataUrl && String(row.logo.dataUrl).startsWith('data:')) {
-          remote.logo_path = await uploadInstitutionLogo(repos, row.id, row.logo)
         }
       }
       rows.push(remote)

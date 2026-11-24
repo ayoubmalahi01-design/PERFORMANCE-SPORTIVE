@@ -13,9 +13,7 @@ supabase secrets set ALLOWED_ORIGINS=https://performance-sportive.ayoubmalahi01.
 ```
 
 `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` are injected
-automatically by Supabase. The SMTP password is already configured in the
-Dashboard (Brevo) and must **not** be copied into a secret, this repository or
-any frontend variable.
+automatically by Supabase. No external SMTP provider (including Resend or Brevo) is configured or added by this project. Invitation delivery uses the Supabase Auth `inviteUserByEmail()` flow and remains subject to the current Auth email delivery limits/settings.
 
 ### Exposed schemas (hosted project — verification required)
 
@@ -39,7 +37,7 @@ supabase functions deploy membership-decision --verify-jwt
 
 | Step | Expected result |
 |---|---|
-| Create | Supervisor/director invites `name`, `email`, `role`, `institutionId`; function calls `app.create_invitation` (7-day `expires_at`, `created` audit row) and `auth.admin.inviteUserByEmail()`. Response contains `invitationId`, `token`, `expiresAt`, `emailSent: true`. |
+| Create | Supervisor/director invites `name`, `email`, `role`, `institutionId`; function calls `app.create_invitation` (7-day `expires_at`, `created` audit row) and `auth.admin.inviteUserByEmail()` through Supabase Auth. Response contains `invitationId`, `token`, `expiresAt`, `emailSent: true`. |
 | Pending | Invitee clicks the Auth link, lands on `/login?invite=<token>&...`, Supabase Auth establishes a session, and the app calls `app.accept_invitation(token)`. Membership becomes `pending`, not `active`. |
 | Accept | `app.accept_invitation` requires verified e-mail and matching address; it never activates access. |
 | Approve / Reject | Only a supervisor may call `app.approve_membership` / `app.reject_membership(p_membership_id, p_reason)`; rejection reason is mandatory. History is appended to `invitation_events`. |
@@ -58,11 +56,11 @@ as the same clock.
 - `inviteUserByEmail()` fails → `email_delivery_failed`; for creation the fresh
   invitation is cancelled server-side so no undelivered token remains live.
 - `membership-decision` never claims an e-mail was sent. It returns
-  `notified: false, reason: "auth_smtp_is_auth_only"` with the authoritative
+  `notified: false, reason: "auth_email_flow_is_auth_only"` with the authoritative
   status, because no generic e-mail provider is configured.
 
 ## 5. Why this is not yet "live verified"
 
-Deployment, secret configuration, live RLS/Auth tests, SMTP delivery and the
+Deployment, secret configuration, live RLS/Auth tests, Supabase Auth invitation delivery and the
 expiry scheduler all require authorization and dashboard/CLI access that were
 not granted for this local mission. See the final production report.

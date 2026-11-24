@@ -26,8 +26,15 @@ begin
   if p_name is null or btrim(p_name) = '' then
     raise exception 'name is required' using errcode = '22023';
   end if;
-  if exists (select 1 from public.profiles pr where pr.email = lower(btrim(p_email))) then
-    raise exception 'an account already exists for this email' using errcode = '23505';
+  if exists (
+    select 1
+    from public.institution_memberships m
+    join public.profiles pr on pr.id = m.user_id
+    where pr.email = lower(btrim(p_email))
+      and m.institution_id = p_institution_id
+      and m.status in ('active', 'pending')
+  ) then
+    raise exception 'this account already has an active or pending membership in the institution' using errcode = '23505';
   end if;
   if exists (
     select 1 from public.invitations i
@@ -93,20 +100,21 @@ begin
 
   select id into v_profile_id from public.profiles where id = auth.uid();
   if v_profile_id is null then
-    insert into public.profiles (id, email, full_name, role)
-    values (auth.uid(), v_inv.email, v_inv.name, v_inv.role)
+    insert into public.profiles (id, email, full_name)
+    values (auth.uid(), v_inv.email, v_inv.name)
     returning id into v_profile_id;
   elsif (select email from public.profiles where id = auth.uid()) <> v_inv.email then
     raise exception 'profile email does not match the invitation' using errcode = '42501';
   end if;
 
   insert into public.institution_memberships (
-    user_id, institution_id, status, email_verified_at
+    user_id, institution_id, role, status, email_verified_at
   ) values (
-    auth.uid(), v_inv.institution_id, 'pending', v_user.email_confirmed_at
+    auth.uid(), v_inv.institution_id, v_inv.role, 'pending', v_user.email_confirmed_at
   )
   on conflict (user_id, institution_id) do update
-    set status = 'pending',
+    set role = excluded.role,
+        status = 'pending',
         rejected_by = null,
         rejected_at = null,
         rejection_reason = null
@@ -125,11 +133,9 @@ create or replace function app.resend_invitation(p_invitation_id uuid)
 returns text language plpgsql security definer set search_path = '' as $$
 declare v_inv public.invitations; v_token text;
 begin
-  if not app_private.has_permission('invitations.write') then
-    raise exception 'not authorized to resend invitations' using errcode = '42501';
-  end if;
   select * into v_inv from public.invitations where id = p_invitation_id;
-  if not found or v_inv.status <> 'sent' then
+  if not found or v_inv.status <> 'sent'
+     or not app_private.has_permission('invitations.write', v_inv.institution_id) then
     raise exception 'only a live invitation can be resent' using errcode = '42501';
   end if;
   if v_inv.institution_id is not null and not app_private.can_access_institution(v_inv.institution_id) then
@@ -153,11 +159,9 @@ create or replace function app.cancel_invitation(p_invitation_id uuid, p_reason 
 returns void language plpgsql security definer set search_path = '' as $$
 declare v_inv public.invitations;
 begin
-  if not app_private.has_permission('invitations.write') then
-    raise exception 'not authorized to cancel invitations' using errcode = '42501';
-  end if;
   select * into v_inv from public.invitations where id = p_invitation_id;
-  if not found or v_inv.status <> 'sent' then
+  if not found or v_inv.status <> 'sent'
+     or not app_private.has_permission('invitations.write', v_inv.institution_id) then
     raise exception 'only a live invitation can be cancelled' using errcode = '42501';
   end if;
   if v_inv.institution_id is not null and not app_private.can_access_institution(v_inv.institution_id) then
@@ -278,11 +282,8 @@ create or replace function app.set_result_status(p_result_id uuid, p_status publ
 returns void language plpgsql security definer set search_path = '' as $$
 declare v_res public.results;
 begin
-  if not app_private.has_permission('results.write') then
-    raise exception 'not authorized to change result status' using errcode = '42501';
-  end if;
   select * into v_res from public.results where id = p_result_id;
-  if not found or not app_private.can_access_institution(v_res.institution_id) then
+  if not found or not app_private.has_permission('results.write', v_res.institution_id) then
     raise exception 'result not found or out of scope' using errcode = '42501';
   end if;
   perform set_config('app.status_reason', coalesce(p_reason, ''), true);
@@ -300,11 +301,8 @@ create or replace function app.mark_rehab_handled(p_student_id uuid, p_triggered
 returns void language plpgsql security definer set search_path = '' as $$
 declare v_student public.students;
 begin
-  if not app_private.has_permission('attendance.write') then
-    raise exception 'not authorized' using errcode = '42501';
-  end if;
   select * into v_student from public.students where id = p_student_id;
-  if not found or not app_private.can_access_institution(v_student.institution_id) then
+  if not found or not app_private.has_permission('attendance.write', v_student.institution_id) then
     raise exception 'student not found or out of scope' using errcode = '42501';
   end if;
   insert into public.rehab_handled (institution_id, student_id, triggered_at, marked_by)
@@ -317,11 +315,8 @@ create or replace function app.activate_sur20_barme(p_barme_id uuid)
 returns void language plpgsql security definer set search_path = '' as $$
 declare v_b public.sur20_barmes;
 begin
-  if not app_private.has_permission('barme.write') then
-    raise exception 'not authorized' using errcode = '42501';
-  end if;
   select * into v_b from public.sur20_barmes where id = p_barme_id;
-  if not found or not app_private.can_access_institution(v_b.institution_id) then
+  if not found or not app_private.has_permission('barme.write', v_b.institution_id) then
     raise exception 'BAREME not found or out of scope' using errcode = '42501';
   end if;
   if v_b.archived or jsonb_array_length(coalesce(v_b.warnings, '[]'::jsonb)) > 0 then
@@ -337,11 +332,8 @@ create or replace function app.request_year_deletion(p_year_id uuid)
 returns void language plpgsql security definer set search_path = '' as $$
 declare v_year public.training_years;
 begin
-  if not app_private.has_permission('years.write') then
-    raise exception 'not authorized' using errcode = '42501';
-  end if;
   select * into v_year from public.training_years where id = p_year_id;
-  if not found or not app_private.can_access_institution(v_year.institution_id) then
+  if not found or not app_private.has_permission('years.write', v_year.institution_id) then
     raise exception 'year not found or out of scope' using errcode = '42501';
   end if;
   if v_year.status = 'active' and not v_year.archived then
@@ -359,13 +351,13 @@ declare
   v_year public.training_years;
   v_counts jsonb;
 begin
-  if p_confirmation is distinct from 'PERMANENT_DELETE'
-     or app_private.current_role() <> 'director'
-     or not app_private.has_permission('years.write') then
-    raise exception 'permanent year deletion requires director role and exact confirmation' using errcode = '42501';
+  if p_confirmation is distinct from 'PERMANENT_DELETE' then
+    raise exception 'permanent year deletion requires exact confirmation' using errcode = '42501';
   end if;
   select * into v_year from public.training_years where id = p_year_id;
-  if not found or not app_private.can_access_institution(v_year.institution_id) then
+  if not found
+     or app_private.role_for_institution(v_year.institution_id) <> 'director'::public.app_role
+     or not app_private.has_permission('years.write', v_year.institution_id) then
     raise exception 'year not found or out of scope' using errcode = '42501';
   end if;
   if v_year.status = 'active' or not v_year.archived or not v_year.deletion_pending then
@@ -398,13 +390,13 @@ returns void language plpgsql security definer set search_path = '' as $$
 declare
   v_prog public.programs;
 begin
-  if p_confirmation is distinct from 'PERMANENT_DELETE'
-     or app_private.current_role() not in ('director', 'admin')
-     or not app_private.has_permission('programs.write') then
-    raise exception 'permanent program deletion requires director/admin role and exact confirmation' using errcode = '42501';
+  if p_confirmation is distinct from 'PERMANENT_DELETE' then
+    raise exception 'permanent program deletion requires exact confirmation' using errcode = '42501';
   end if;
   select * into v_prog from public.programs where id = p_program_id;
-  if not found or not app_private.can_access_institution(v_prog.institution_id) then
+  if not found
+     or app_private.role_for_institution(v_prog.institution_id) not in ('director', 'admin')
+     or not app_private.has_permission('programs.write', v_prog.institution_id) then
     raise exception 'program not found or out of scope' using errcode = '42501';
   end if;
   if not v_prog.archived then
@@ -429,13 +421,25 @@ create or replace function app.supervisor_audit(p_institution_id uuid)
 returns table(occurred_at timestamptz, action text, entity_type text, entity_id uuid)
 language plpgsql security definer set search_path = '' as $$
 begin
-  if app_private.current_role() <> 'supervisor' or not app_private.has_permission('platform.audit.read') then
+  if app_private.current_role() is distinct from 'supervisor'::public.app_role
+     or not app_private.has_permission('platform.audit.read') then
     raise exception 'platform audit permission required' using errcode = '42501';
+  end if;
+  if p_institution_id is not null and not app_private.can_access_institution(p_institution_id) then
+    raise exception 'explicit institution access required' using errcode = '42501';
   end if;
   return query
   select a.occurred_at, a.action, a.entity_type, a.entity_id
   from public.audit_log a
-  where (p_institution_id is null or a.institution_id = p_institution_id)
+  where (
+    (p_institution_id is null
+      and a.institution_id is null
+      and a.entity_type in ('database', 'institution'))
+    or
+    (p_institution_id is not null
+      and a.institution_id = p_institution_id
+      and a.entity_type in ('institution', 'training_year', 'sur20_barme', 'barme', 'section', 'test_definition', 'training_program'))
+  )
   order by a.occurred_at desc;
 end;
 $$;
@@ -479,7 +483,8 @@ revoke select (token_hash) on public.invitations from authenticated;
 
 -- Policy helper functions must remain executable for RLS evaluation.
 grant execute on function app_private.current_role(), app_private.is_active_user(),
-  app_private.has_permission(text), app_private.accessible_institution_ids(),
+  app_private.has_permission(text), app_private.has_permission(text, uuid),
+  app_private.accessible_institution_ids(), app_private.role_for_institution(uuid),
   app_private.can_access_institution(uuid), app_private.can_invite_role(public.app_role, uuid),
   app_private.is_conversation_participant(uuid) to authenticated;
 

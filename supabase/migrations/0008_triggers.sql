@@ -152,7 +152,7 @@ create or replace function app_private.validate_supervisor_access_role()
 returns trigger language plpgsql security definer set search_path = '' as $$
 declare v_role public.app_role;
 begin
-  select p.role into v_role from public.profiles p where p.id = NEW.user_id;
+  select p.platform_role into v_role from public.profiles p where p.id = NEW.user_id;
   if v_role is distinct from 'supervisor'::public.app_role then
     raise exception 'explicit institution access is only valid for supervisors' using errcode = '23514';
   end if;
@@ -171,13 +171,13 @@ begin
     if NEW.email_verified_at is null then
       raise exception 'membership cannot be activated without verified email identity' using errcode = '23514';
     end if;
-    select p.role into v_approver_role from public.profiles p where p.id = NEW.approved_by;
+    select p.platform_role into v_approver_role from public.profiles p where p.id = NEW.approved_by;
     if v_approver_role is distinct from 'supervisor'::public.app_role then
       raise exception 'only a supervisor may approve a membership' using errcode = '42501';
     end if;
   end if;
   if NEW.status = 'rejected' then
-    select p.role into v_approver_role from public.profiles p where p.id = NEW.rejected_by;
+    select p.platform_role into v_approver_role from public.profiles p where p.id = NEW.rejected_by;
     if v_approver_role is distinct from 'supervisor'::public.app_role then
       raise exception 'only a supervisor may reject a membership' using errcode = '42501';
     end if;

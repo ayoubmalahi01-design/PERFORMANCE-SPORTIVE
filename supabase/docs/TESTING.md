@@ -1,78 +1,73 @@
-# Testing record
+# Testing record — 2026-11-24
 
-All commands below were run locally from `application/` on 2026-11-22.
-No command contacted Supabase or any other remote service.
-
-## 1. Application tests
-
-```bash
-npm.cmd test
-```
-
-Final result: `tests 112`, `pass 112`, `fail 0`, `skipped 0`.
-This includes 105 pre-existing/regression tests plus 7 new completion-feature
-tests in `tests/completion-features.test.js`: real XLSX reading, student import
-preview/duplicates/audited insert, opt-in quarter BARÈME precision, analysis
-unit/protocol/missing handling, annual comparison counts and mixed-unit rules,
-authorized exports, and explicit overwrite confirmation with old/new audit.
-
-## 2. Application static checks
-
-```bash
-node scripts/verify-static.mjs
-```
-
-Final result: `checks 39`, `passed 39`, `failed 0`, `skipped 0`.
-Covers i18n completeness, PWA manifest/service worker/icons, source guards for
-fail-closed Supabase behavior, permission/route guards, SQL preparation status,
-credential placeholders, storage policy documentation, Cloudflare config state
-and local-only documentation.
-
-## 3. Build, service worker and dependency audit
-
-```bash
-npm.cmd run build
-node --check public/sw.js
-npm.cmd audit --omit=dev
-```
-
-- Build: succeeded, 2163 modules transformed, `dist/index.html` 0.75 kB,
-  CSS 22.20 kB (gzip 5.14 kB), JS 773.46 kB (gzip 211.53 kB), 14.98 s on the
-  final post-package build. The only diagnostic was the known non-failing Vite
-  chunk-size warning (>500 kB).
-- Service worker syntax: `node --check public/sw.js` exit code 0.
-- Dependency audit: `found 0 vulnerabilities`.
-
-## 4. Supabase package static validator
+## 1. Local static checks completed
 
 ```bash
 node supabase/tests/run-static-checks.mjs
+node scripts/verify-static.mjs
 ```
 
-Final result: `checks 185`, `passed 185`, `failed 0`, `failures []`.
-It checks migration numbering/order, duplicate objects, parentheses/dollar
-quotes, RLS and grant coverage, role/invitation/auth rules, business-rule
-markers, Storage policies, prepared frontend surface, documentation presence,
-the standalone `MASTER_SETUP.sql`, placeholder environment values, and absence
-of the obsolete project reference. It does not execute SQL or contact Supabase.
+- Supabase validator: **227 checks passed, 0 failed**.
+- General static validator: **44 passed, 1 skipped, 0 failed**.
 
-## 5. Package generation
+The checks cover migration order and embedding, role separation, institution-
+scoped permission checks, RLS policy structure, invitation lifecycle, audit
+scope, coach session attribution, private notebook ownership, storage policies,
+RPC schema selection, production fail-closed behavior, documentation and
+placeholder-only environment values.
+
+## 2. Selected Node tests completed
+
+The dependency-free subset was run with Node 22.16.0:
 
 ```bash
-node scripts/build-supabase-package.mjs
+node --test tests/adult-calculations.test.js tests/calc.test.js tests/db.test.js tests/deletion-and-cleanup.test.js tests/institution-creation-atomic.test.js tests/institution-creation.test.js tests/roles-and-invitations.test.js tests/supabase-rpc-schema.test.js
 ```
 
-Generated `supabase/MASTER_SETUP.sql` (127368 bytes, 11 migrations in order) and
-`PERFORMANCE-SPORTIVE-SUPABASE-FINAL-PACKAGE.zip` (final size recorded in the
-completion report; 39 files and 8 directory entries). `.env` and temporary files
-are excluded.
+Result: **103 tests passed, 0 failed**. This subset includes BARÈME nearest-higher
+fallback behavior, Hooper ranges, rehabilitation markers, group averages,
+coach permissions, invitation lifecycle, institution creation and RPC schema
+selection.
 
-## 6. Live checks NOT performed
+## 3. Blocked full test/build steps
 
-No local PostgreSQL/Supabase runtime was authorised or found. Therefore the
-following remain unverified: SQL parse/application/idempotency on a real
-database; catalog diff; RLS isolation with two institutions and real JWTs;
-supervisor grant/denial behavior; pending/rejected fail-closed access; Auth
-signup/confirmation/token lifecycle; trigger behavior; Storage policy behavior;
-Edge Function deployment/headers/email delivery; backup/recovery rehearsal; and
-production deployment. See `VALIDATION.md` for the exact future test plan.
+`npm ci --no-audit --no-fund` and a registry connectivity check could not resolve
+`registry.npmjs.org` (`EAI_AGAIN`). Therefore dependencies could not be installed
+in this environment. The following were not completed:
+
+- Full `npm test` suite (some test files require `jszip` and
+  `@supabase/supabase-js`).
+- `npm run build` / Vite production build.
+- `npm audit --omit=dev`.
+- Browser/PWA runtime test.
+- `scripts/build-final-zip.mjs` and independent final ZIP verification.
+
+Do not infer a successful build or a deployable `dist/` directory from the
+static checks.
+
+## 4. SQL and hosted-project boundary
+
+- Read-only hosted catalog inspection was completed for the target project.
+- Hosted migrations 0012–0014 were applied and verified. No institution or
+  application data rows were inserted or deleted.
+- No Edge Function or Cloudflare deployment was performed.
+- There was no local PostgreSQL/Supabase runtime available to parse/apply the
+  migrations in a disposable database.
+
+## 5. Required next validation in a network-enabled environment
+
+```bash
+npm ci
+npm test
+node scripts/verify-static.mjs
+npm run build
+npm audit --omit=dev
+node supabase/tests/run-static-checks.mjs
+node scripts/build-supabase-package.mjs
+npm run build-final-zip
+npm run verify-final-zip
+```
+
+Then perform the real-JWT two-institution RLS tests, invitation/Auth tests,
+coach notebook ownership tests, audit visibility tests, Storage path tests,
+Edge Function tests and Cloudflare preview before any production deployment.

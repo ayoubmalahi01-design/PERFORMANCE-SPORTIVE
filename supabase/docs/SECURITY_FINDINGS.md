@@ -15,7 +15,7 @@ live RLS test, SQL execution, or remote configuration review was performed.
 | Stacked audit triggers | One final audit capture design; append-only guards on history/archive tables | Pending |
 | Service-role bypass via `auth.uid() IS NULL` | No service-role path in frontend/SQL; `app_private` has no table grants and only named helper USAGE/EXECUTE; missing context flagged | Pending |
 | Unnarrowed legacy SELECT policies | Fresh per-operation policies; no legacy policy names reused | Pending |
-| Supervisor membership contradiction | Supervisor is platform-level; institution access is an explicit grant table; approval uses supervisor role without requiring active membership in the target institution | Pending |
+| Supervisor membership contradiction | Supervisor is platform-level; institution access is an explicit grant or immutable creator-derived relationship; approval uses supervisor role without requiring active membership in the target institution | Pending |
 | Browser permissions treated as security | Auth/RLS/RPC helpers authoritative; prepared frontend fails closed | Pending |
 | Application-local auth primitives | Supabase Auth is the identity source; salted SHA-256/demo password/Math.random fallback remain only in the untouched legacy localStorage app | Pending |
 | Quarantined conflicting SQL | Treated as evidence only; none copied into the new migration set | N/A |

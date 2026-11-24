@@ -1,15 +1,15 @@
 # Edge Functions (locally implemented, NOT deployed)
 
 These functions are the **only** server-side boundary for invitation delivery.
-They contain no keys, no SMTP password and no fake delivery result. They have
-**not** been deployed and their remote dependencies (secrets, Auth SMTP,
+They contain no keys, no external SMTP provider credentials and no fake delivery result. They have
+**not** been deployed and their remote dependencies (secrets, Supabase Auth email delivery settings,
 scheduling) have **not** been configured in this mission.
 
 | Function | What it really does | Remote status |
 |---|---|---|
-| `invitation-email` | Verifies caller JWT via `app.my_context()`, creates/rotates the application invitation through `app.create_invitation` / `app.resend_invitation` (7-day expiry + audit events), then calls `auth.admin.inviteUserByEmail()` so Supabase Auth sends the e-mail through the **already configured Brevo SMTP**. | Requires deployment + server secrets |
+| `invitation-email` | Verifies caller JWT via `app.my_context()`, creates/rotates the application invitation through `app.create_invitation` / `app.resend_invitation` (7-day expiry + audit events), then calls `auth.admin.inviteUserByEmail()` through Supabase Auth. No external SMTP provider is configured or added; delivery follows current Auth settings and limits. | Requires deployment + server secrets |
 | `invitation-expiry` | Supervisor-only trigger for `app.expire_invitations()`, which marks expired invitations and appends `expired` events. | Requires deployment |
-| `membership-decision` | Verifies that an approve/reject decision is actually persisted and returns the authoritative status. Returns `notified: false` — Supabase's SMTP cannot send arbitrary notification e-mails and no other provider is configured. | Requires deployment |
+| `membership-decision` | Verifies that an approve/reject decision is actually persisted and returns the authoritative status. Returns `notified: false` — Supabase Auth invitation delivery is limited to Auth-owned e-mails and cannot send arbitrary notification e-mails and no other provider is configured. | Requires deployment |
 | `_shared/server.ts` | Server-only helpers: CORS, JWT extraction, anon+user JWT client, service-role admin client, fail-closed error mapping. | Local helper |
 
 ## Security contract

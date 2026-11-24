@@ -31,9 +31,34 @@ export function createRepositories(client) {
       if (!Array.isArray(rows) || rows.length === 0) return []
       return unwrap(await client.from(table).insert(rows).select())
     },
+    async updateRows(table, rows) {
+      if (!Array.isArray(rows) || rows.length === 0) return []
+      const updated = []
+      for (const row of rows) {
+        if (!row?.id) throw new Error('id_required')
+        updated.push(...unwrap(await client.from(table).update(row).eq('id', row.id).select()))
+      }
+      return updated
+    },
     async deleteRows(table, ids) {
       if (!Array.isArray(ids) || ids.length === 0) return []
       return unwrap(await client.from(table).delete().in('id', ids).select())
+    },
+
+    // Institution creation is one atomic security-definer RPC. The database
+    // checks the caller's supervisor role and platform.institutions.write,
+    // writes created_by from auth.uid(), derives creator access from that
+    // relationship, and seeds defaults in the same transaction.
+    async createInstitution({ code, nameAr, nameFr = '', nameEn = '' }) {
+      const data = unwrap(await client.schema('app').rpc('create_institution', {
+        p_code: code,
+        p_name_ar: nameAr,
+        p_name_fr: nameFr || '',
+        p_name_en: nameEn || ''
+      }))
+      const row = Array.isArray(data) ? data[0] : data
+      if (!row?.id) throw new Error('institution_create_failed')
+      return row
     },
 
     async listStudents(institutionId) {

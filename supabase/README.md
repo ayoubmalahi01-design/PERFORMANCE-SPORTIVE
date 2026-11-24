@@ -1,15 +1,13 @@
 # PERFORMANCE SPORTIVE — final Supabase preparation package
 
-Status: **LOCAL PREPARATION ONLY — NOT DEPLOYED, NOT CONNECTED, NOT VERIFIED LIVE**
+Status: **LOCAL SOURCE PREPARATION + HOSTED MIGRATIONS 0012–0014 APPLIED; NO EDGE/CLOUDFLARE DEPLOYMENT**
 
 Target reference: `dnauaplmyccplqxfjzur`
 Target URL: `https://dnauaplmyccplqxfjzur.supabase.co`
 
 The obsolete project reference recorded in the historical analysis is excluded
 from this package.
-No remote Supabase project was contacted. No SQL was executed. No migration was
-applied. No Auth, RLS, Storage, Edge Function, DNS, GitHub, Cloudflare or secret
-change was performed.
+The target Supabase project was first inspected read-only. Additive migrations 0012–0014 were then applied and verified. No application rows were inserted/deleted; no Auth email setting, Storage bucket, Edge Function, DNS, GitHub, Cloudflare or secret change was performed.
 
 ## Layout
 
@@ -18,8 +16,9 @@ supabase/
   MASTER_SETUP.sql          self-contained SQL Editor file (generated, ordered)
   .env.example             placeholder-only environment variables
   config.toml              local preparation skeleton (no credentials)
-  migrations/              0001–0011, the single source of truth
+  migrations/              0001–0012, the single source of truth
   functions/               secured Edge Functions (implemented, not deployed)
+  patches/                 additive patches for the existing hosted project
   docs/                    architecture, schema, security, setup, recovery, decisions
   tests/run-static-checks.mjs  dependency-free static validator
 ```
@@ -32,14 +31,15 @@ supabase/
 4. `docs/SECURITY_GUIDE.md` — RLS/privilege model and secret handling.
 5. `docs/RECOVERY_GUIDE.md` — data protection and backup/recovery limits.
 6. `docs/DEPENDENCY_CONFLICT_REPORT.md` — source-of-truth and conflict review.
-7. `docs/DECISIONS_REQUIRING_APPROVAL.md` — items deliberately left open (including OBER).
+7. `patches/README.md` — applied hosted patch history and safe order.
+8. `docs/DECISIONS_REQUIRING_APPROVAL.md` — items deliberately left open (including OBER).
 
 ## Implemented in SQL
 
 - Four roles: `supervisor`, `director`, `admin`, `coach`; `manager` normalised
   to `director` and never stored as a fifth role.
 - Institution isolation through RLS predicates and SECURITY DEFINER helpers;
-  supervisor requires an explicit institution grant.
+  supervisor access is limited to explicit grants or institutions they created.
 - Hashed email invitations, pending membership, supervisor-only approval, fail-closed access.
 - BARÈME/result snapshots, result status history, append-only audit, retention archives.
 - Private Storage buckets with seven object policies and no client program DELETE.
@@ -55,15 +55,15 @@ supabase/
   The `app` schema must be in the Data API's exposed schemas — declared for
   local CLI in `config.toml`, but **not verified** on the hosted project.
 - Invitation e-mail uses `auth.admin.inviteUserByEmail()` from the secured
-  `invitation-email` Edge Function with the project's existing SMTP.
+  `invitation-email` Edge Function through Supabase Auth. No external SMTP provider is configured or added; delivery follows the project’s current Supabase Auth settings and limits.
 - PDF reports now use embedded Cairo fonts with ToUnicode maps, so text is
   selectable, searchable and copyable in French and Arabic, with pagination,
   repeated headers, footers and optional institution logo.
 
 ## Deliberately not done
 
-- No real secret, Edge deployment, remote SQL/Auth/Storage operation or SMTP
-  change. The Brevo password is never stored in code or in this repository.
+- No real secret, SQL execution, migration, Edge deployment, Auth/Storage setting
+  change or external SMTP provider configuration. No external SMTP provider credential is used or stored in code or in this repository.
 - No production-ready claim: live SQL/RLS/Auth/Storage and e-mail delivery
   tests remain pending owner authorization.
 
@@ -77,5 +77,6 @@ node scripts/build-supabase-package.mjs
 ```
 
 The first command is read-only. The second regenerates `MASTER_SETUP.sql` from
-the numbered migrations and rebuilds the final ZIP; it performs no network or
-database access.
+the numbered migrations; it performs no network or database access. Hosted
+migrations 0012–0014 were applied separately and are recorded in the hosted history. ZIP building
+requires the locked npm dependencies and a successful production build.

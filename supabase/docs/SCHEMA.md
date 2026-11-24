@@ -1,6 +1,6 @@
 # Schema reference
 
-This is a hand-written summary of the new schema in `migrations/0001`–`0011`.
+This is a hand-written summary of the new schema in `migrations/0001`–`0012`.
 It was not generated from a live catalog.
 
 ## Enums (`0001`)

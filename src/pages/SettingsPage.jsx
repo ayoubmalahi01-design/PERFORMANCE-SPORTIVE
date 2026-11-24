@@ -37,10 +37,14 @@ function logoMimeFor(file) {
 export default function SettingsPage() {
   const {
     db, user, institutionId, institution, lang, setLang, t, mutate, refresh,
+    createInstitution,
     toast, canDo, backendStatus, institutionOverride, setInstitutionOverride,
     visibleInstitutions, sendInvitation, manageInvitation, supabaseClient
   } = useApp()
   const [sectionNameValue, setSectionNameValue] = useState('')
+  const [institutionForm, setInstitutionForm] = useState({ code: '', nameAr: '', nameFr: '', nameEn: '' })
+  const [institutionError, setInstitutionError] = useState('')
+  const [institutionBusy, setInstitutionBusy] = useState(false)
   const [logoFile, setLogoFile] = useState(null)
   const [logoPreview, setLogoPreview] = useState(null)
   const [logoError, setLogoError] = useState('')
@@ -73,6 +77,29 @@ export default function SettingsPage() {
             : backend.configured ? 'settings.backendConfigured' : 'settings.backendLocalDemo')
   const statusTone = backend.connected ? 'success' : backend.configured ? 'warning' : 'neutral'
   const logoUrl = logoPreview || institution?.logo?.dataUrl || institution?.logoDataUrl || institution?.logoUrl || null
+
+  const submitInstitution = async event => {
+    event.preventDefault()
+    setInstitutionError('')
+    setInstitutionBusy(true)
+    try {
+      const result = await createInstitution(institutionForm)
+      if (!result.ok) {
+        const code = String(result.error || '')
+        setInstitutionError(t(
+          code === 'forbidden' || code === '42501' ? 'errors.forbidden'
+            : (code === 'duplicate' || code === '23505') ? 'settings.duplicate'
+              : ['required', 'code', 'length', '22001', '22023', '23502'].includes(code) ? 'errors.requiredFields'
+                : 'errors.generic'
+        ))
+        return
+      }
+      setInstitutionForm({ code: '', nameAr: '', nameFr: '', nameEn: '' })
+      toast(t('settings.institutionCreated'))
+    } finally {
+      setInstitutionBusy(false)
+    }
+  }
 
   const addSectionRow = async event => {
     event.preventDefault()
@@ -204,6 +231,44 @@ export default function SettingsPage() {
     <div className="page">
       <PageHeader title={t('settings.title')} subtitle={t('settings.subtitle')} />
 
+      {canDo('platform.institutions.write') ? (
+        <Card title={t('settings.createInstitution')} subtitle={t('settings.createInstitutionHelp')}>
+          <form className="form-grid" onSubmit={submitInstitution}>
+            <Field label={t('settings.institutionCode')} required>
+              <Input
+                value={institutionForm.code}
+                onChange={e => setInstitutionForm({ ...institutionForm, code: e.target.value })}
+                placeholder="MAIN"
+                required
+              />
+            </Field>
+            <Field label={t('settings.institutionName')} required>
+              <Input
+                value={institutionForm.nameAr}
+                onChange={e => setInstitutionForm({ ...institutionForm, nameAr: e.target.value })}
+                required
+              />
+            </Field>
+            <Field label={t('settings.institutionNameFr')}>
+              <Input
+                value={institutionForm.nameFr}
+                onChange={e => setInstitutionForm({ ...institutionForm, nameFr: e.target.value })}
+              />
+            </Field>
+            <Field label={t('settings.institutionNameEn')}>
+              <Input
+                value={institutionForm.nameEn}
+                onChange={e => setInstitutionForm({ ...institutionForm, nameEn: e.target.value })}
+              />
+            </Field>
+            <div className="form-actions">
+              <Button type="submit" icon={Plus} disabled={institutionBusy}>{t('settings.createInstitution')}</Button>
+            </div>
+            {institutionError ? <div className="form-error">{institutionError}</div> : null}
+          </form>
+        </Card>
+      ) : null}
+
       <div className="grid-2">
         <Card title={t('settings.institution')} subtitle={institutionName(institution, lang)}>
           <div className="form-stack">
@@ -246,7 +311,7 @@ export default function SettingsPage() {
 
         <Card title={t('settings.permissions')} subtitle={t('settings.roleHelp')}>
           <div className="permission-box">
-            <div><ShieldCheck size={16} /> <strong>{t('role.coach')}</strong> — {t('tests.viewOnly')}</div>
+            <div><ShieldCheck size={16} /> <strong>{t('role.coach')}</strong> — {t('settings.coachPermissions')}</div>
             <div><ShieldCheck size={16} /> <strong>{t('role.director')}</strong> / <strong>{t('role.admin')}</strong> — {t('barme.title')}, {t('nav.tests')}, {t('nav.students')}</div>
             <div><ShieldCheck size={16} /> <strong>{t('role.supervisor')}</strong> — {t('settings.supervisorOnly')}</div>
           </div>

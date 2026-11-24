@@ -1,8 +1,8 @@
 // Membership decision verification and history endpoint.
 //
-// Supabase Auth's configured SMTP can only deliver Auth-owned e-mails
-// (invite, confirmation, recovery). No generic notification provider or SMTP
-// password exists in this project, so this function deliberately does NOT
+// Supabase Auth handles its own invitation/confirmation flow. No external
+// SMTP provider or generic notification service is configured by this project,
+// so this function deliberately does NOT
 // claim an e-mail was sent. It verifies that the supervisor's decision was
 // really persisted, returns the authoritative membership status, and records
 // the read in the application's audit trail via RLS-visible history.
@@ -55,7 +55,7 @@ Deno.serve(async (req: Request): Promise<Response> => handle(req, async () => {
   return respond(req, {
     ok: true,
     notified: false,
-    reason: 'auth_smtp_is_auth_only',
+    reason: 'auth_email_flow_is_auth_only',
     membershipId: membership.id,
     status: membership.status,
     rejectionReason: decision === 'reject' ? membership.rejection_reason : null,

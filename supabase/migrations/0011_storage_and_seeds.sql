@@ -38,7 +38,7 @@ drop policy if exists logo_insert on storage.objects;
 create policy logo_insert on storage.objects for insert to authenticated
 with check (
   bucket_id = 'institution-logos'
-  and app_private.has_permission('institutions.write')
+  and app_private.has_permission('institutions.write', app_private.storage_institution_id(name))
   and app_private.can_access_institution(app_private.storage_institution_id(name))
 );
 
@@ -46,12 +46,12 @@ drop policy if exists logo_update on storage.objects;
 create policy logo_update on storage.objects for update to authenticated
 using (
   bucket_id = 'institution-logos'
-  and app_private.has_permission('institutions.write')
+  and app_private.has_permission('institutions.write', app_private.storage_institution_id(name))
   and app_private.can_access_institution(app_private.storage_institution_id(name))
 )
 with check (
   bucket_id = 'institution-logos'
-  and app_private.has_permission('institutions.write')
+  and app_private.has_permission('institutions.write', app_private.storage_institution_id(name))
   and app_private.can_access_institution(app_private.storage_institution_id(name))
 );
 
@@ -59,7 +59,7 @@ drop policy if exists logo_delete on storage.objects;
 create policy logo_delete on storage.objects for delete to authenticated
 using (
   bucket_id = 'institution-logos'
-  and app_private.has_permission('institutions.write')
+  and app_private.has_permission('institutions.write', app_private.storage_institution_id(name))
   and app_private.can_access_institution(app_private.storage_institution_id(name))
 );
 
@@ -74,7 +74,7 @@ drop policy if exists program_insert on storage.objects;
 create policy program_insert on storage.objects for insert to authenticated
 with check (
   bucket_id = 'training-programs'
-  and app_private.has_permission('programs.write')
+  and app_private.has_permission('programs.write', app_private.storage_institution_id(name))
   and app_private.can_access_institution(app_private.storage_institution_id(name))
 );
 
@@ -82,12 +82,12 @@ drop policy if exists program_update on storage.objects;
 create policy program_update on storage.objects for update to authenticated
 using (
   bucket_id = 'training-programs'
-  and app_private.has_permission('programs.write')
+  and app_private.has_permission('programs.write', app_private.storage_institution_id(name))
   and app_private.can_access_institution(app_private.storage_institution_id(name))
 )
 with check (
   bucket_id = 'training-programs'
-  and app_private.has_permission('programs.write')
+  and app_private.has_permission('programs.write', app_private.storage_institution_id(name))
   and app_private.can_access_institution(app_private.storage_institution_id(name))
 );
 -- Intentionally no DELETE policy for training-programs. Byte removal requires
@@ -105,7 +105,7 @@ insert into app_private.role_permissions (role, permissions) values
     'students.write', 'students.delete', 'sections.write', 'attendance.write',
     'sessions.write', 'tests.write', 'barme.write', 'results.write',
     'hooper.write', 'measurements.write', 'programs.write', 'notes.write',
-    'reports.export', 'conversations.write', 'reports.view', 'years.view',
+    'reports.export', 'conversations.write', 'audit.read', 'reports.view', 'years.view',
     'bulk.write', 'users.write', 'invitations.write', 'years.write',
     'tests.cancel', 'institutions.write'
   ]),
@@ -113,11 +113,11 @@ insert into app_private.role_permissions (role, permissions) values
     'students.write', 'students.delete', 'sections.write', 'attendance.write',
     'sessions.write', 'tests.write', 'barme.write', 'results.write',
     'hooper.write', 'measurements.write', 'programs.write', 'notes.write',
-    'reports.export', 'conversations.write', 'reports.view', 'years.view',
+    'reports.export', 'conversations.write', 'audit.read', 'reports.view', 'years.view',
     'bulk.write', 'users.write', 'invitations.write'
   ]),
   ('coach', array[
-    'reports.view', 'years.view', 'hooper.write', 'attendance.write', 'notebook.write'
+    'reports.view', 'years.view', 'audit.read', 'sessions.write', 'hooper.write', 'attendance.write', 'notebook.write'
   ])
 on conflict (role) do update set permissions = excluded.permissions, updated_at = now();
 
@@ -131,7 +131,7 @@ declare v_key text;
 begin
   if not app_private.can_access_institution(p_institution_id)
      or not (
-       app_private.has_permission('institutions.write')
+       app_private.has_permission('institutions.write', p_institution_id)
        or (
          app_private.current_role() = 'supervisor'
          and app_private.has_permission('platform.institutions.write')

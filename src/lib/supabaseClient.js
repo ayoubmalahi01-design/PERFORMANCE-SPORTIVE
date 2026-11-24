@@ -25,6 +25,7 @@ const configuredKey = readEnv(
 )
 const configuredFunctionsUrl = readEnv('VITE_SUPABASE_FUNCTIONS_URL', 'VITE_SUPABASE_URL', 'VITE_PUBLIC_SUPABASE_URL')
 const forcedMode = readEnv('VITE_DATA_MODE').toLowerCase()
+const isProductionBuild = env.PROD === true || env.MODE === 'production'
 
 function hasUsableConfiguration() {
   if (!configuredUrl || !configuredKey) return false
@@ -61,6 +62,11 @@ export function isSupabaseMode() {
   return Boolean(supabase) && forcedMode !== 'local'
 }
 
+/** Production must never silently fall back to seeded local demo accounts. */
+export function isProductionConfigurationError() {
+  return isProductionBuild && !isSupabaseMode()
+}
+
 export function getSupabase() {
   return supabase
 }
@@ -79,7 +85,7 @@ export const verifyConfig = () => Object.freeze({
   clientCreated: Boolean(supabase),
   authenticated: false,
   connected: false,
-  mode: supabase ? 'supabase' : (forcedMode === 'local' ? 'local_demo' : 'local_demo')
+  mode: supabase ? 'supabase' : (isProductionBuild ? 'configuration_error' : 'local_demo')
 })
 
 /**

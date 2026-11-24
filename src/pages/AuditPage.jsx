@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { Lock, Search, ShieldCheck } from 'lucide-react'
 import { useApp } from '../context/AppContext.jsx'
 import { auditFor, platformAuditFor } from '../lib/db.js'
@@ -9,18 +9,64 @@ import {
 function summarize(value) {
   if (value === null || value === undefined) return '—'
   const text = typeof value === 'string' ? value : JSON.stringify(value)
-  return text.length > 120 ? `${text.slice(0, 120)}…` : text
+  return text.length > 1200 ? `${text.slice(0, 1200)}…` : text
 }
 
 export default function AuditPage() {
-  const { db, user, institutionId, canDo, t } = useApp()
+  const { db, user, institutionId, canDo, t, supabaseClient } = useApp()
   const [search, setSearch] = useState('')
   const [entity, setEntity] = useState('')
+  const [platformEntries, setPlatformEntries] = useState([])
+  const [platformLoading, setPlatformLoading] = useState(false)
 
   const isPlatformScope = Boolean(user) && user.role === 'supervisor' && canDo('platform.audit.read')
+  useEffect(() => {
+    if (!isPlatformScope) {
+      setPlatformEntries([])
+      setPlatformLoading(false)
+      return undefined
+    }
+    if (!supabaseClient) {
+      setPlatformEntries(platformAuditFor(db, institutionId))
+      setPlatformLoading(false)
+      return undefined
+    }
+
+    let cancelled = false
+    setPlatformLoading(true)
+    supabaseClient.schema('app').rpc('supervisor_audit', {
+      p_institution_id: institutionId || null
+    }).then(({ data, error }) => {
+      if (cancelled) return
+      if (error) throw error
+      setPlatformEntries((data || []).map((row, index) => ({
+        id: `${row.occurred_at || 'audit'}:${row.action || 'event'}:${row.entity_id || index}`,
+        institutionId: institutionId || null,
+        actorId: null,
+        actorName: null,
+        action: row.action,
+        entity: row.entity_type,
+        entityId: row.entity_id,
+        oldValue: null,
+        newValue: null,
+        at: row.occurred_at
+      })))
+    }).catch(error => {
+      if (!cancelled) {
+        console.error('Platform audit load failed:', error)
+        setPlatformEntries([])
+      }
+    }).finally(() => {
+      if (!cancelled) setPlatformLoading(false)
+    })
+    return () => { cancelled = true }
+  }, [db, institutionId, isPlatformScope, supabaseClient])
+
   const sourceEntries = useMemo(
-    () => (isPlatformScope ? platformAuditFor(db, institutionId) : auditFor(db, institutionId)),
-    [db, institutionId, isPlatformScope]
+    () => (isPlatformScope
+      ? (supabaseClient ? platformEntries : platformAuditFor(db, institutionId))
+      : auditFor(db, institutionId)),
+    [db, institutionId, isPlatformScope, platformEntries, supabaseClient]
   )
 
   const entries = useMemo(() => {
@@ -57,7 +103,7 @@ export default function AuditPage() {
           </Select>
         </div>
 
-        {entries.length === 0 ? <Empty text={t('audit.noEntries')} /> : (
+        {platformLoading ? <Empty text={t('common.loading')} /> : entries.length === 0 ? <Empty text={t('audit.noEntries')} /> : (
           <div className="table-wrap">
             <table className="data-table compact">
               <thead>

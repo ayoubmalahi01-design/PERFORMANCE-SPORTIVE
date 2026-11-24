@@ -36,14 +36,15 @@ or remotely verified system.
 
 - `auth.users` remains the authentication source.
 - `public.profiles` holds one row per Auth user with immutable global role and
-  optional legacy normalization metadata. It intentionally **does not** contain
+  optional legacy normalization metadata and `platform_role` (supervisor only). It intentionally **does not** contain
   `institution_id`.
 - `public.institution_memberships` holds the institution-specific status:
   `pending`, `active`, or `rejected`.
 - A director/admin/coach can access only the institution attached to their
   active membership.
-- A supervisor is platform-level and has **no** automatic institution access.
-  Each allowed institution must appear in `supervisor_institution_access`.
+- A supervisor is platform-level. Access is limited to an explicit
+  `supervisor_institution_access` grant or an institution whose immutable
+  `created_by` is that supervisor; there is no access to unrelated institutions.
 - `app.my_context()` returns role, active flag, accessible institution IDs and
   effective permissions. This replaces the old `profiles.institution_id` helper.
 
@@ -52,17 +53,16 @@ or remotely verified system.
 ```text
 Supabase Auth JWT
   -> auth.uid()
-  -> profiles.role + institution_memberships.status / supervisor grants
+  -> profiles.platform_role + institution_memberships.role/status + supervisor grants
   -> app_private.is_active_user()
-  -> app_private.has_permission(<action>)
+  -> app_private.has_permission(<action>, <institution_id>)
   -> app_private.can_access_institution(<uuid>)
   -> RLS policy or SECURITY DEFINER RPC
   -> audit trigger / append-only history
 ```
 
-Pending and rejected memberships do not pass `is_active_user()`. A supervisor
-without an explicit grant sees no institutional rows, even though the role is a
-platform role.
+Pending and rejected memberships do not pass `is_active_user()`. A supervisor without an explicit grant or creator relationship sees no
+institutional rows, even though the role is platform-level.
 
 ## 5. Direct DML vs RPC
 
@@ -87,15 +87,19 @@ platform role.
 
 - `invitation-email`: verifies the caller JWT, creates/rotates the audited
   invitation (7-day application validity) and calls
-  `auth.admin.inviteUserByEmail()` using the project's existing SMTP.
+  `auth.admin.inviteUserByEmail()` through Supabase Auth. No external SMTP provider is configured or added; delivery follows the project's current Supabase Auth settings and limits.
 - `invitation-expiry`: supervisor-triggered `app.expire_invitations()` sweep.
 - `membership-decision`: verifies and reports a persisted decision without
   claiming an e-mail was sent (no generic notification provider exists).
 
-Shared helpers keep the service-role key server-only and fail closed. Nothing
-is wired to a remote project, key or domain in this local mission.
+Shared helpers keep the service-role key server-only and fail closed. No live
+client credentials are stored in this repository; the browser connects only
+when the owner supplies the Supabase URL and publishable/anon key as build
+environment variables.
 
 ## 8. Local-only boundary
 
-This design is local evidence only. No remote operation or live verification has
-occurred; see `docs/TESTING.md` and `docs/RISK_RECHECK.md`.
+This source design was compared with the hosted project through read-only
+catalog inspection. Hosted additive migrations 0012–0014 were then applied and
+catalog-verified. No live two-user/two-institution behavior test was performed;
+see `docs/TESTING.md` and `docs/RISK_RECHECK.md`.

@@ -96,7 +96,7 @@ create index if not exists programs_lineage_idx on public.programs (supersedes_i
 create table if not exists public.coach_notebook (
   id             uuid primary key default gen_random_uuid(),
   owner_id       uuid not null references public.profiles(id) on delete cascade,
-  institution_id uuid references public.institutions(id) on delete restrict,
+  institution_id uuid not null references public.institutions(id) on delete restrict,
   student_id     uuid references public.students(id) on delete restrict,
   title          text not null default '',
   body           text not null,

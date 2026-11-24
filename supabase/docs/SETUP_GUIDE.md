@@ -1,6 +1,6 @@
 # Setup guide
 
-Status: **LOCAL PREPARATION ONLY — NOT CONNECTED**
+Status: **LOCAL PREPARATION + HOSTED MIGRATIONS 0012–0014 APPLIED; EDGE/CLOUDFLARE NOT DEPLOYED**
 
 ## 1. Environment variables
 
@@ -18,25 +18,30 @@ code path.
 
 ## 2. Database
 
-1. Apply `MASTER_SETUP.sql` as described in `EXECUTION_GUIDE.md` in an authorised
-   disposable environment.
-2. Run the validation queries in `VALIDATION.md`.
-3. Confirm the permission catalog contains exactly four roles:
-   `supervisor`, `director`, `admin`, `coach`. `manager` is normalised to
-   `director` and is never a stored role.
+- `MASTER_SETUP.sql` is a one-time clean bootstrap for a new, empty, disposable
+  project only. **Do not run it against the existing Performance Sportive
+  project** (`dnauaplmyccplqxfjzur`), which already contains tables and data.
+- The existing project has been inspected read-only. Its current schema and
+  migration history do not match the local numbered files one-to-one. The
+  additive institution-creation patch is `migrations/0012_atomic_institution_creation.sql`;
+  it still requires a separately approved, reviewed application step.
+- Do not replay migrations 0001–0012 on the populated project.
 
-## 3. Auth and invitations (dashboard steps, not SQL)
+## 3. Auth and invitations (dashboard settings, not external SMTP)
 
-- Enable email sign-in and email confirmation in Auth settings.
-- Configure an approved SMTP/email provider before expecting invitation email
-  delivery. The `invitation-email` Edge Function is a `501 not_implemented`
-  placeholder until an approved sender is supplied.
-- Invitations store only a SHA-256 token hash. The raw token is returned once by
-  `app.create_invitation`; plan a secure handoff until email delivery exists.
+- Enable email sign-in and the required email confirmation policy in Supabase
+  Auth.
+- The invitation Edge Function uses Supabase Auth `inviteUserByEmail()`.
+  This project does not configure Resend, Brevo, or another external SMTP
+  provider. Actual delivery is subject to the current Supabase Auth email
+  settings and provider limits; do not claim an invitation was sent unless the
+  Auth API succeeds.
+- Invitations store only a SHA-256 token hash. The raw token is returned once
+  to the secured Edge Function and is not stored in the browser database.
 - Accepting an invitation creates a `pending` membership. Access remains denied
   until a platform supervisor explicitly approves it.
-- Expired invitations are rejected at redemption; scheduling `app.expire_invitations()`
-  is a separate operational decision.
+- Expired invitations are rejected at redemption; the expiry sweep is a
+  separate Edge Function and is not deployed yet.
 
 ## 4. Storage
 
@@ -47,16 +52,24 @@ institution UUID followed by `/`. There are exactly seven object policies and
 
 ## 5. Edge Functions
 
-`functions/invitation-email` and `functions/membership-decision` contain
-prepared handlers with JWT verification enabled in `config.toml`. Publishing
+`functions/invitation-email`, `functions/invitation-expiry` and
+`functions/membership-decision` contain prepared handlers with JWT verification enabled in `config.toml`. Publishing
 them is a remote operation and is explicitly **not** performed here. Review
 CORS/CSP and secrets before any deployment.
 
 ## 6. Frontend integration
 
-`src/lib/supabase/` contains fail-closed prepared services (`errors.js`,
-`authService.js`, `repositories.js`, `types.ts`, `index.js`). They are not wired
-into `AppContext.jsx`/pages: the running app still uses `localStorage` through
-`src/lib/db.js`. Switching persistence is a separate authorised change; no fake
-fallback or synthetic success is provided. Use `app.my_context()` rather than
-the older `supabaseClient.js` helper, which targets the previous schema shape.
+`src/lib/supabase/` is wired into `AppContext.jsx` and the persistence adapter.
+When valid Supabase environment variables are present, the app uses Supabase
+Auth and RLS-scoped repositories. Local demo mode remains available for local
+development only. Production builds fail closed and do not seed or expose demo
+accounts when Supabase configuration is missing.
+
+## 7. Cloudflare build and deployment
+
+- Build command: `npm ci && npm run build`
+- Output directory: `dist`
+- Root configuration: `wrangler.jsonc` (static assets only; SPA fallback)
+- Required build variables: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`
+- No deployment or remote Cloudflare configuration was performed in this work.
+

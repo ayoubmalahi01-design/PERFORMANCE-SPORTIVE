@@ -4,7 +4,7 @@
 // sends only its signed-in JWT; this function verifies the caller through
 // app.my_context(), creates/rotates the application invitation through the
 // audited app.* RPC, then asks Supabase Auth to deliver the e-mail using the
-// already configured Brevo SMTP. The 7-day application expiry is set by the
+// Supabase Auth email-invitation mechanism. No external SMTP provider is added. The 7-day application expiry is set by the
 // RPC (now() + interval '7 days') and logged in invitation_events.
 
 import {
@@ -31,7 +31,7 @@ type InvitationRow = {
   expires_at?: string
 }
 
-/** Uses the configured Supabase Auth SMTP. No new provider, no SMTP password. */
+/** Uses Supabase Auth inviteUserByEmail(); no Resend/Brevo or external SMTP provider is configured by this application. */
 async function deliver(email: string, redirectTo: string, metadata: Record<string, string>): Promise<void> {
   const admin = adminClient()
   const { error } = await admin.auth.admin.inviteUserByEmail(email, {

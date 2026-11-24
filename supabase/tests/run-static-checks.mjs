@@ -67,9 +67,9 @@ const sqlByFile = new Map(files.map(f => [f, fs.readFileSync(path.join(migration
 const allSql = [...sqlByFile.values()].join('\n')
 
 // --- Migration order and structure -----------------------------------------
-check('migrations: exactly 11 numbered files', files.length === 11, files.join(', '))
+check('migrations: exactly 12 numbered files', files.length === 12, files.join(', '))
 const numbers = files.map(f => Number(f.slice(0, 4)))
-check('migrations: sequential numbering 0001-0011',
+check('migrations: sequential numbering 0001-0012',
   numbers.every((n, i) => n === i + 1), numbers.join(','))
 for (const [name, sql] of sqlByFile) {
   const n = name.slice(0, 4)
@@ -103,7 +103,9 @@ function uniqueNames(pattern, label) {
 }
 const tableNames = uniqueNames(/create\s+table\s+(?:if\s+not\s+exists\s+)?([\w.]+)/gi, 'tables')
 const typeNames = uniqueNames(/create\s+type\s+([\w.]+)/gi, 'types')
-const functionNames = uniqueNames(/create\s+(?:or\s+replace\s+)?function\s+([\w.]+)/gi, 'functions')
+// CREATE OR REPLACE is an intentional in-place replacement; only brand-new
+// CREATE FUNCTION definitions must be globally unique.
+const functionNames = uniqueNames(/create\s+function\s+([\w.]+)/gi, 'functions')
 check('tables: at least 30 protected tables defined', tableNames.length >= 30, `count ${tableNames.length}`)
 
 const policyKeys = [...allSql.matchAll(/create\s+policy\s+(\w+)\s+on\s+([\w.]+)/gi)]
@@ -165,12 +167,55 @@ check('audit_log: redacted supervisor RPC exposes metadata only',
   && /returns\s+table\s*\(\s*occurred_at\s+timestamptz,\s*action\s+text,\s*entity_type\s+text,\s*entity_id\s+uuid\s*\)/i.test(allSql))
 
 // --- SECURITY DEFINER hygiene ----------------------------------------------
-const authSql = (sqlByFile.get('0007_authorization_functions.sql') || '') + (sqlByFile.get('0010_rpc_and_privileges.sql') || '')
+const authSql = (sqlByFile.get('0007_authorization_functions.sql') || '')
+  + (sqlByFile.get('0010_rpc_and_privileges.sql') || '')
+  + (sqlByFile.get('0012_atomic_institution_creation.sql') || '')
 const definerBodies = authSql.split(/create\s+(?:or\s+replace\s+)?function/gi).slice(1)
 check('SECURITY DEFINER: every platform/RPC function pins search_path', definerBodies.every(body =>
   !/security\s+definer/i.test(body.slice(0, 400)) || /set\s+search_path\s*=\s*''/.test(body.slice(0, 400))
 ), `n=${definerBodies.length}`)
 check('authorization: pending/rejected users fail closed', /app_private\.is_active_user\(\)/.test(authSql))
+
+const atomicSql = sqlByFile.get('0012_atomic_institution_creation.sql') || ''
+check('institutions: atomic creation RPC present', /create\s+or\s+replace\s+function\s+app\.create_institution\s*\(/i.test(atomicSql))
+check('institutions: creator access derives from institutions.created_by', /from\s+public\.institutions\s+i[\s\S]{0,180}i\.created_by\s*=\s*auth\.uid\(\)/i.test(atomicSql))
+check('institutions: atomic RPC never inserts a self-grant access row',
+  !/insert\s+into\s+public\.supervisor_institution_access/i.test(
+    atomicSql.slice(atomicSql.indexOf('app.create_institution'), atomicSql.indexOf('comment on function app.create_institution'))
+  ))
+check('institutions: defaults are seeded inside the creation transaction',
+  /perform\s+app\.seed_institution_defaults\s*\(\s*v_institution\.id\s*\)/i.test(atomicSql))
+check('institutions: creator column is immutable', /protect_institution_created_by/i.test(atomicSql)
+  && /OLD\.created_by\s+is\s+distinct\s+from\s+NEW\.created_by/i.test(atomicSql))
+check('institutions: direct client insert is closed', /revoke\s+insert\s+on\s+public\.institutions\s+from\s+authenticated,\s*anon/i.test(atomicSql)
+  && /alter\s+policy\s+institutions_insert[\s\S]{0,120}with\s+check\s*\(\s*false\s*\)/i.test(atomicSql))
+check('institutions: creator-access trigger is neutralized', /create\s+or\s+replace\s+function\s+app_private\.grant_creator_access_to_new_institution\(\)/i.test(atomicSql)
+  && /return\s+NEW/i.test(atomicSql.slice(atomicSql.indexOf('grant_creator_access_to_new_institution'), atomicSql.indexOf('comment on function app_private.grant_creator_access_to_new_institution'))))
+check('institutions: role_for_institution recognizes creator-derived supervisor access',
+  /create\s+or\s+replace\s+function\s+app_private\.role_for_institution\(p_institution_id uuid\)/i.test(atomicSql)
+  && /i\.created_by\s*=\s*auth\.uid\(\)/i.test(atomicSql))
+check('institutions: current_role remains platform-only and is not replaced in 0012',
+  !/create\s+or\s+replace\s+function\s+app_private\.current_role\(\)/i.test(atomicSql))
+check('institutions: update policy preserves director and platform branches',
+  /alter\s+policy\s+institutions_update[\s\S]{0,420}has_permission\('institutions\.write', id\)/i.test(atomicSql)
+  && /alter\s+policy\s+institutions_update[\s\S]{0,420}has_permission\('platform\.institutions\.write'\)/i.test(atomicSql))
+check('institutions: seed authorization remains institution-scoped',
+  /has_permission\('institutions\.write', p_institution_id\)/i.test(atomicSql)
+  && !/has_permission\('institutions\.write'\)\s*or\s*\(/i.test(atomicSql))
+check('institutions: grant/revoke supervisor access are institution-scoped',
+  /app\.grant_supervisor_access[\s\S]{0,900}can_access_institution\(p_institution_id\)/i.test(atomicSql)
+  && /app\.revoke_supervisor_access[\s\S]{0,900}can_access_institution\(p_institution_id\)/i.test(atomicSql))
+check('institutions: creation RPC is executable only by authenticated',
+  /revoke\s+all\s+on\s+function\s+app\.create_institution[\s\S]{0,120}from\s+public,\s*anon,\s*authenticated/i.test(atomicSql)
+  && /grant\s+execute\s+on\s+function\s+app\.create_institution[\s\S]{0,120}to\s+authenticated/i.test(atomicSql))
+check('institutions: RPC does not trust a client creator or permission argument', (() => {
+  const start = atomicSql.indexOf('create or replace function app.create_institution(')
+  const end = atomicSql.indexOf('returns public.institutions', start)
+  if (start < 0 || end < 0) return false
+  const signature = atomicSql.slice(start, end)
+  return /v_actor\s+uuid\s*:=\s*auth\.uid\(\)/i.test(atomicSql)
+    && !/p_created_by|p_creator|p_role|p_permission|p_user_id/i.test(signature)
+})())
 check('authorization: four-role catalog seeded', ['supervisor', 'director', 'admin', 'coach']
   .every(r => new RegExp(`\\('${r}'`, 'i').test(sqlByFile.get('0011_storage_and_seeds.sql') || '')))
 check('authorization: manager only normalized, never seeded as a role',
@@ -274,6 +319,7 @@ const rpcSources = [
   'src/lib/supabaseClient.js',
   'src/lib/supabase/authService.js',
   'src/lib/supabase/repositories.js',
+  'src/pages/AuditPage.jsx',
   'supabase/functions/_shared/server.ts',
   'supabase/functions/invitation-email/index.ts',
   'supabase/functions/invitation-expiry/index.ts'
@@ -283,11 +329,11 @@ check('rpc: no app.<name> is passed as the function name',
   !/\.rpc\s*\(\s*['"]app\./.test(rpcText))
 check('rpc: every app function call selects the app schema', (() => {
   const calls = [...rpcText.matchAll(/\.rpc\s*\(\s*['"]([^'"]+)['"]/g)]
-  return calls.length === 19 && calls.every(call => {
+  return calls.length === 21 && calls.every(call => {
     const prefix = rpcText.slice(Math.max(0, call.index - 100), call.index)
     return /\.schema\(\s*['"]app['"]\s*\)\s*$/.test(prefix)
   })
-})(), 'expected 19 schema-scoped RPC call sites')
+})(), 'expected 21 schema-scoped RPC call sites including atomic institution creation and supervisor audit')
 check('rpc: .from() table access stays on the default public schema',
   !/\.schema\(\s*['"]app['"]\s*\)\s*\.from\s*\(/.test(rpcText) &&
   !/db\s*:\s*\{[^}]*schema\s*:/.test(rpcText))
@@ -310,6 +356,7 @@ check('rpc: hosted exposed-schema setting is documented as unverified', (() => {
 for (const doc of [
   'supabase/README.md',
   'supabase/docs/ARCHITECTURE.md',
+  'supabase/docs/ATOMIC_INSTITUTION_CREATION.md',
   'supabase/docs/SCHEMA.md',
   'supabase/docs/MIGRATION_ORDER.md',
   'supabase/docs/RLS_PERMISSIONS_MATRIX.md',
@@ -336,10 +383,14 @@ const masterWithoutMigrations = masterSql
   .replace(/-- ={20,}.*$/gm, '')
   .replace(/-- BEGIN MIGRATION [\s\S]*?-- END MIGRATION .*$/gm, '')
 check('MASTER_SETUP.sql: standalone file is non-empty', masterSql.length > 100000, `bytes ${masterSql.length}`)
-check('MASTER_SETUP.sql: all 11 migrations embedded once in order', (() => {
+check('MASTER_SETUP.sql: all 12 migrations embedded once in order', (() => {
   const markers = [...masterSql.matchAll(/-- BEGIN MIGRATION (\d{4}_[^\s]+)/g)].map(m => m[1])
-  return markers.length === 11 && markers.every((name, i) => name === files[i])
+  return markers.length === 12 && markers.every((name, i) => name === files[i])
 })(), [...masterSql.matchAll(/-- BEGIN MIGRATION (\d{4}_[^\s]+)/g)].map(m => m[1]).join(','))
+check('MASTER_SETUP.sql: 0012 is embedded for new-empty-project bootstrap only',
+  masterSql.includes('0012_atomic_institution_creation.sql')
+  && /NEW EMPTY/i.test(masterSql.slice(0, 3000))
+  && /DO NOT RUN THIS FILE THERE/i.test(masterSql.slice(0, 3000)))
 check('MASTER_SETUP.sql: no shell/psql include or meta-command',
   !/^\s*\\(i|ir|echo|connect|set|q)\b/im.test(masterSql) && !/\\i\s+\S+\.sql/i.test(masterSql))
 check('MASTER_SETUP.sql: no destructive data statements',
@@ -347,7 +398,7 @@ check('MASTER_SETUP.sql: no destructive data statements',
 check('MASTER_SETUP.sql: target reference is present and obsolete reference absent',
   masterSql.includes('dnauaplmyccplqxfjzur') &&
   !masterSql.includes(['xbjthetphq', 'xdhwufkmly'].join('')))
-check('MASTER_SETUP.sql: prepared-only status declared', /LOCAL PREPARATION ONLY/i.test(masterSql.slice(0, 3000)))
+check('MASTER_SETUP.sql: prepared-only status declared', /WAS NOT EXECUTED/i.test(masterSql.slice(0, 3000)))
 // Built in two parts so this verifier does not re-detect its own scan token.
 const obsoleteRef = ['xbjthetphq', 'xdhwufkmly'].join('')
 const distributableFiles = [
@@ -373,6 +424,62 @@ check('environment: package example is placeholder-only', (() => {
     text.includes('VITE_SUPABASE_ANON_KEY=REPLACE_WITH_SUPABASE_ANON_KEY') &&
     !/eyJ[A-Za-z0-9_-]{10,}\./.test(text) && !/service[_-]?role/i.test(text)
 })())
+
+
+// --- Corrected role architecture and coach access -------------------------
+const identitySql = sqlByFile.get('0002_platform_identity.sql') || ''
+const authHelpersSql = sqlByFile.get('0007_authorization_functions.sql') || ''
+const triggerSqlForRoles = sqlByFile.get('0008_triggers.sql') || ''
+const coachRlsSql = sqlByFile.get('0009_rls_policies.sql') || ''
+const permissionCatalogSql = sqlByFile.get('0011_storage_and_seeds.sql') || ''
+check('identity: profiles table is created before institutions FK references it',
+  identitySql.indexOf('create table public.profiles') >= 0
+  && identitySql.indexOf('create table public.profiles') < identitySql.indexOf('create table public.institutions'))
+check('identity: no migration references nonexistent profiles.role',
+  !/public\.profiles\s+\w+[^;]{0,300}\.role\b/i.test(authHelpersSql + triggerSqlForRoles + (sqlByFile.get('0010_rpc_and_privileges.sql') || '')))
+check('authorization: current_role reads platform_role only',
+  /select p\.platform_role[\s\S]{0,100}from public\.profiles p/i.test(authHelpersSql))
+check('authorization: institution-scoped permission helper exists',
+  authHelpersSql.includes('p_permission text,\n  p_institution_id uuid'))
+check('authorization: active membership roles are not filtered out when platform_role is NULL',
+  /current_role\(\) is distinct from 'supervisor'::public\.app_role/i.test(authHelpersSql))
+check('authorization: institution policies use scoped permission overloads',
+  !/has_permission\('(?:students|results|attendance|sessions|hooper|measurements|sections|years|tests|barme|notes|programs|conversations|audit|invitations|users|notebook)\.write'\s*\)/i.test(coachRlsSql))
+check('coach: may record sessions and view institution audit',
+  /'sessions\.write'/.test(permissionCatalogSql) && /'audit\.read'/.test(permissionCatalogSql)
+  && /'sessions\.write'/.test(read('src/lib/permissions.js')) && /'audit\.read'/.test(read('src/lib/permissions.js')))
+check('coach: sessions are attributed to authenticated coach',
+  /role_for_institution\(institution_id\) <> 'coach'::public\.app_role or coach_id = \(select auth\.uid\(\)\)/i.test(coachRlsSql))
+check('coach: audit SELECT policy is institution-scoped and permission-gated',
+  /create policy audit_select[\s\S]{0,400}has_permission\('audit\.read', institution_id\)/i.test(coachRlsSql))
+check('coach notebook: institution is required and all operations are owner-only',
+  /institution_id uuid not null references public\.institutions/.test(sqlByFile.get('0005_communication_files_notebook.sql') || '')
+  && (coachRlsSql.match(/owner_id = auth\.uid\(\)/g) || []).length >= 5
+  && /has_permission\('notebook\.write', institution_id\)/.test(coachRlsSql))
+check('supervisor audit: explicit institution scope and metadata-only entity allowlist',
+  /explicit institution access required/.test(sqlByFile.get('0010_rpc_and_privileges.sql') || '')
+  && /training_year[\s\S]{0,180}training_program/.test(sqlByFile.get('0010_rpc_and_privileges.sql') || '')
+  && /a\.institution_id is null/.test(sqlByFile.get('0010_rpc_and_privileges.sql') || ''))
+check('production: missing Supabase configuration cannot fall back to demo mode',
+  /isProductionConfigurationError/.test(read('src/lib/supabaseClient.js'))
+  && /productionConfigError/.test(read('src/pages/LoginPage.jsx'))
+  && /supabase_configuration_required/.test(read('src/context/AppContext.jsx')))
+check('invitation: no external SMTP provider is configured or referenced as active',
+  !/already configured Brevo SMTP|Brevo SMTP password|Resend SMTP provider/i.test(
+    read('supabase/functions/invitation-email/index.ts') + read('supabase/docs/AUTH_INVITATION_WORKFLOW.md') + read('supabase/README.md')
+  ))
+const hostedPatch = read('supabase/patches/0013_coach_sessions_audit_notebook.sql')
+check('hosted patch: coach receives audit.read and sessions.write',
+  /array\['sessions\.write', 'audit\.read'\]/.test(hostedPatch))
+check('hosted patch: coach session attribution is enforced',
+  /coach_id = auth\.uid\(\)/.test(hostedPatch))
+check('hosted patch: does not modify already owner-only notebook policies',
+  !/notebook_(?:select|insert|update|delete)/.test(hostedPatch))
+check('hosted patch: supervisor audit entity allowlist excludes private entities',
+  /training_program/.test(hostedPatch) && /entity_type in \('database', 'institution'\)/.test(hostedPatch)
+  && !/entity_type in \([^)]*'student'/.test(hostedPatch))
+check('hosted patch: initplan follow-up keeps auth.uid behind SELECT',
+  /coach_id = \(select auth\.uid\(\)\)/.test(read('supabase/patches/0014_sessions_rls_initplan_fix.sql')))
 
 // --- Output -----------------------------------------------------------------
 const passed = checks.filter(c => c.ok).length

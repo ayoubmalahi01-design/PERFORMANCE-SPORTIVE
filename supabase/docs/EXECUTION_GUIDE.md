@@ -8,14 +8,11 @@ from this package.
 
 ## 1. What to run
 
-`MASTER_SETUP.sql` is self-contained. Open the Supabase SQL Editor of an
-**authorised disposable target**, create one new query, paste the whole file and
-run it as the owning role. It contains no `psql \i`, `\connect` or other
-shell-only commands, and it does not read other files.
+`MASTER_SETUP.sql` is self-contained. It is a one-time bootstrap for a **new, empty, disposable Supabase project only**. Never paste it into the existing Performance Sportive project (`dnauaplmyccplqxfjzur`): that project already has application tables and existing data. The current project needs a separately reviewed additive patch, not a full bootstrap. It contains no `psql \i`, `\connect` or other shell-only commands, and it does not read other files.
 
-The numbered `migrations/0001_*.sql` … `migrations/0011_*.sql` are the single
+The numbered `migrations/0001_*.sql` … `migrations/0012_*.sql` are the single
 source of truth. `MASTER_SETUP.sql` is their ordered concatenation, regenerated
-by `application/scripts/build-supabase-package.mjs`. Do not edit them
+by `scripts/build-supabase-package.mjs`. Do not edit them
 independently.
 
 ## 2. Order and dependencies
@@ -33,36 +30,35 @@ independently.
 | 0009 | `rls_policies` | Row Level Security on all protected tables |
 | 0010 | `rpc_and_privileges` | audited RPCs, invitations, approvals, retention, privilege hardening |
 | 0011 | `storage_and_seeds` | private buckets, seven Storage policies, permission catalog seed, context RPC |
+| 0012 | `atomic_institution_creation` | atomic institution creation RPC, creator-derived supervisor scope, immutable creator attribution, direct-insert closure |
 
 Skipping or reordering a step breaks later dependencies. The runner must stop on
-the first error.
+the first error. This is not a repeatable upgrade migration and must not be run against the existing populated project.
 
-## 3. Re-execution and data protection
+## 3. One-time execution and data protection
 
-- Tables use `CREATE TABLE IF NOT EXISTS`; functions use `CREATE OR REPLACE`.
-- Policies and triggers are replaced **by name** with `DROP POLICY IF EXISTS` /
-  `DROP TRIGGER IF EXISTS` before recreation. No table, schema or application
-  row is dropped.
-- Seed rows use `ON CONFLICT`, so re-running does not duplicate roles or buckets.
-- The file contains no `DROP TABLE`, `DROP SCHEMA`, `DROP DATABASE`,
-  `TRUNCATE` or `DELETE FROM` against an application table.
-- Historical results, archived BARÈME versions and retention archives are never
-  rewritten by setup.
+- This is a one-time bootstrap, not a repeatable migration. Do not run it twice.
+- Do not run it against the existing Performance Sportive project. The hosted
+  project already has application tables and data; use only a separately
+  reviewed additive patch for that project.
+- The bootstrap defines archive-backed deletion RPCs but does not call them.
+- Historical results and archived BARÈME versions are not rewritten by setup.
 
 ## 4. What SQL alone does NOT do
 
 The following remain separate, explicitly authorised operations and are **not**
 claimed to be performed by this file:
 
-1. Auth provider settings, email confirmation policy, SMTP/email delivery.
+1. Auth provider settings and email confirmation policy. The app uses Supabase Auth `inviteUserByEmail()` and does not configure an external SMTP provider.
 2. Dashboard project settings, API settings, network restrictions.
-3. Deployment of the two Edge Functions in `functions/`.
+3. Deployment of the three Edge Functions in `functions/`.
 4. DNS, Cloudflare, GitHub or any hosting/deploy action.
 5. Loading real historical data from the browser localStorage application.
 6. Live validation of RLS, Auth, Storage and triggers (see `VALIDATION.md`).
 
 ## 5. After execution
 
-Run the read-only checks in `VALIDATION.md`, review the results with the owner,
-and only then consider the separate frontend integration steps in
-`SETUP_GUIDE.md`. Stop if any check fails.
+Run the read-only checks in `VALIDATION.md` in the disposable environment and
+review the results with the owner. The frontend integration is already prepared
+in this source tree. Stop if any check fails; do not migrate the populated
+hosted project with this bootstrap.

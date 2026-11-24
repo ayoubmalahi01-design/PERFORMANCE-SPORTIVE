@@ -63,7 +63,7 @@ const NAV_GROUPS = [
       { page: 'sessions', label: 'nav.sessions', icon: CalendarCheck, visible: (user, scope) => Boolean(scope.institutionId) },
       { page: 'years', label: 'nav.years', icon: CalendarCheck, visible: (user, scope) => can(user, 'years.view') && Boolean(scope.institutionId) },
       { page: 'programs', label: 'nav.programs', icon: BookOpen, visible: (user, scope) => Boolean(scope.institutionId) },
-      { page: 'audit', label: 'nav.audit', icon: ShieldCheck, visible: (user, scope) => can(user, 'platform.audit.read') || (Boolean(scope.institutionId) && user.role !== 'coach') }
+      { page: 'audit', label: 'nav.audit', icon: ShieldCheck, visible: (user, scope) => can(user, 'platform.audit.read') || (Boolean(scope.institutionId) && can(user, 'audit.read')) }
     ]
   },
   {

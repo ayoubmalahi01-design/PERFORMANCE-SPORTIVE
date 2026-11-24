@@ -1,28 +1,31 @@
 # Validation
 
-## 1. Checks already executed locally
+## 1. Current validation status (2026-11-24)
 
-From `application/`:
+- Read-only hosted inspection completed for the target project: project
+  reference, migration history, public/app schemas, table/RLS counts, Storage
+  buckets, Edge Function deployment count, relevant authorization functions,
+  policies and security/performance advisor findings.
+- Additive migrations 0012–0014 were applied and verified. No institution or
+  application data rows were inserted or deleted. No Edge Function or Cloudflare
+  deployment was performed.
+- Hosted advisor snapshot: one leaked-password-protection warning; one
+  informational internal `app_private.role_permissions` RLS/no-policy finding;
+  36 unindexed foreign keys; 16 RLS initplan warnings; 52 unused indexes.
+  These are documented for review; migration 0012 added the `institutions.created_by` index, and no Auth setting was changed.
+- Local static checks and Node unit tests are being run against the corrected
+  source tree. A full `npm ci`, production Vite build and ZIP build are blocked
+  in this environment because `registry.npmjs.org` cannot be resolved (EAI_AGAIN).
+  Do not treat the application as production-ready until those checks pass in a
+  network-enabled environment.
+- The Supabase validator is static only. It does not execute SQL or contact the
+  hosted project.
 
-```bash
-npm.cmd test
-node scripts/verify-static.mjs
-npm.cmd run build
-npm.cmd audit --omit=dev
-node supabase/tests/run-static-checks.mjs
-node scripts/build-supabase-package.mjs
-```
+## 2. Additional hosted SQL checks — NOT YET RUN
 
-The Supabase validator is static only: it checks migration order, duplicate
-objects, FK/RLS/grant patterns, Storage policies, Auth/invitation rules,
-frontend surface, documentation presence, standalone SQL structure, placeholder
-environment values and absence of the obsolete project reference. It does **not**
-execute SQL or contact Supabase.
-
-## 2. Post-execution SQL checks — TO BE RUN AFTER AUTHORISATION
-
-The following are templates for a future authorised environment. They have
-**not** been executed here.
+The following additional checks remain for a dedicated live behavioral pass.
+The migration verification queries were run separately; these broader checks
+have **not** been executed.
 
 ```sql
 -- 1. Four roles only, manager never stored as a role
@@ -56,7 +59,7 @@ program DELETE.
 
 - Two institutions with real JWTs: cross-institution SELECT/INSERT/UPDATE/DELETE
   denied for every role.
-- Supervisor sees no institution data before an explicit grant.
+- Supervisor sees no unrelated institution data without an explicit grant; creator-derived access is limited to institutions they created.
 - Pending/rejected memberships receive no data.
 - Coach notebook is owner-only for all four operations.
 - Invitation flow: token hash, single-use acceptance, TTL, resend rotation,

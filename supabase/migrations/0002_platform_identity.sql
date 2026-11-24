@@ -1,4 +1,4 @@
-﻿
+
 -- =============================================================================
 -- Migration 0002 — Platform identity and institution memberships
 -- Depends on: 0001_foundations.sql
@@ -17,40 +17,7 @@
 -- =============================================================================
 
 -- -----------------------------------------------------------------------------
--- 1. Institutions
--- -----------------------------------------------------------------------------
-
-create table public.institutions (
-  id uuid primary key default gen_random_uuid(),
-
-  code text not null,
-  name_ar text not null,
-  name_fr text not null default '',
-  name_en text not null default '',
-
-  logo_path text,
-  is_active boolean not null default true,
-
-  created_by uuid references public.profiles(id) on delete set null,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-
-  constraint institutions_code_not_blank
-    check (btrim(code) <> ''),
-
-  constraint institutions_name_ar_not_blank
-    check (btrim(name_ar) <> '')
-);
-
-create unique index institutions_code_uidx
-  on public.institutions (lower(btrim(code)));
-
-create index institutions_active_idx
-  on public.institutions (is_active);
-
-
--- -----------------------------------------------------------------------------
--- 2. Global user profiles
+-- 1. Global user profiles
 -- -----------------------------------------------------------------------------
 
 create table public.profiles (
@@ -95,6 +62,41 @@ create unique index profiles_email_uidx
 create index profiles_platform_role_idx
   on public.profiles (platform_role)
   where platform_role is not null;
+
+
+-- -----------------------------------------------------------------------------
+
+
+-- 2. Institutions
+-- -----------------------------------------------------------------------------
+
+create table public.institutions (
+  id uuid primary key default gen_random_uuid(),
+
+  code text not null,
+  name_ar text not null,
+  name_fr text not null default '',
+  name_en text not null default '',
+
+  logo_path text,
+  is_active boolean not null default true,
+
+  created_by uuid references public.profiles(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+
+  constraint institutions_code_not_blank
+    check (btrim(code) <> ''),
+
+  constraint institutions_name_ar_not_blank
+    check (btrim(name_ar) <> '')
+);
+
+create unique index institutions_code_uidx
+  on public.institutions (lower(btrim(code)));
+
+create index institutions_active_idx
+  on public.institutions (is_active);
 
 
 -- -----------------------------------------------------------------------------

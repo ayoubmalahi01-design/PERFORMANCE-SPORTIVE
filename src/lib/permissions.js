@@ -37,7 +37,8 @@ const INSTITUTIONAL_DATA_ACTIONS = [
   'programs.write',
   'notes.write',
   'reports.export',
-  'conversations.write'
+  'conversations.write',
+  'audit.read'
 ]
 
 // View-only actions are intentionally separate from export/write actions.
@@ -73,6 +74,8 @@ export const PERMISSIONS = Object.freeze({
   admin: Object.freeze(ADMIN_PERMISSIONS),
   coach: Object.freeze([
     ...INSTITUTIONAL_VIEW_ACTIONS,
+    'audit.read',
+    'sessions.write',
     'hooper.write',
     'attendance.write',
     'notebook.write'
@@ -180,5 +183,5 @@ export function canInviteRole(user, targetRole, institutionId = null) {
   return false
 }
 
-export const COACH_INSTITUTIONAL_WRITE_EXCEPTIONS = Object.freeze(['hooper.write', 'attendance.write'])
+export const COACH_INSTITUTIONAL_WRITE_EXCEPTIONS = Object.freeze(['hooper.write', 'attendance.write', 'sessions.write'])
 export const COACH_PRIVATE_ACTIONS = Object.freeze(['notebook.write'])

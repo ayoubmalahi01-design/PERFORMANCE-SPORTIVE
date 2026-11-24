@@ -103,7 +103,7 @@ using (
   user_id = auth.uid()
   or (app_private.is_active_user() and app_private.current_role() = 'supervisor')
   or (app_private.is_active_user() and app_private.can_access_institution(institution_id)
-      and app_private.has_permission('users.write'))
+      and app_private.has_permission('users.write', institution_id))
 );
 
 drop policy if exists supervisor_access_select on public.supervisor_institution_access;
@@ -111,7 +111,7 @@ create policy supervisor_access_select on public.supervisor_institution_access f
 using (
   (user_id = auth.uid() and app_private.current_role() = 'supervisor')
   or (app_private.is_active_user() and app_private.can_access_institution(institution_id)
-      and app_private.has_permission('users.write'))
+      and app_private.has_permission('users.write', institution_id))
 );
 
 drop policy if exists invitations_select on public.invitations;
@@ -122,7 +122,7 @@ using (
     app_private.current_role() = 'supervisor'
     or invited_by = auth.uid()
     or (app_private.can_access_institution(institution_id)
-        and app_private.has_permission('invitations.write'))
+        and app_private.has_permission('invitations.write', institution_id))
   )
 );
 
@@ -136,7 +136,7 @@ using (
         app_private.current_role() = 'supervisor'
         or i.invited_by = auth.uid()
         or (app_private.can_access_institution(i.institution_id)
-            and app_private.has_permission('invitations.write'))
+            and app_private.has_permission('invitations.write', i.institution_id))
       )
   )
 );
@@ -149,25 +149,25 @@ create policy sections_select on public.sections for select to authenticated
 using (app_private.can_access_institution(institution_id));
 drop policy if exists sections_insert on public.sections;
 create policy sections_insert on public.sections for insert to authenticated
-with check (app_private.can_access_institution(institution_id) and app_private.has_permission('sections.write'));
+with check (app_private.can_access_institution(institution_id) and app_private.has_permission('sections.write', institution_id));
 drop policy if exists sections_update on public.sections;
 create policy sections_update on public.sections for update to authenticated
-using (app_private.can_access_institution(institution_id) and app_private.has_permission('sections.write'))
-with check (app_private.can_access_institution(institution_id) and app_private.has_permission('sections.write'));
+using (app_private.can_access_institution(institution_id) and app_private.has_permission('sections.write', institution_id))
+with check (app_private.can_access_institution(institution_id) and app_private.has_permission('sections.write', institution_id));
 drop policy if exists sections_delete on public.sections;
 create policy sections_delete on public.sections for delete to authenticated
-using (app_private.can_access_institution(institution_id) and app_private.has_permission('sections.write'));
+using (app_private.can_access_institution(institution_id) and app_private.has_permission('sections.write', institution_id));
 
 drop policy if exists years_select on public.training_years;
 create policy years_select on public.training_years for select to authenticated
 using (app_private.can_access_institution(institution_id));
 drop policy if exists years_insert on public.training_years;
 create policy years_insert on public.training_years for insert to authenticated
-with check (app_private.can_access_institution(institution_id) and app_private.has_permission('years.write'));
+with check (app_private.can_access_institution(institution_id) and app_private.has_permission('years.write', institution_id));
 drop policy if exists years_update on public.training_years;
 create policy years_update on public.training_years for update to authenticated
-using (app_private.can_access_institution(institution_id) and app_private.has_permission('years.write'))
-with check (app_private.can_access_institution(institution_id) and app_private.has_permission('years.write'));
+using (app_private.can_access_institution(institution_id) and app_private.has_permission('years.write', institution_id))
+with check (app_private.can_access_institution(institution_id) and app_private.has_permission('years.write', institution_id));
 -- Permanent year deletion is RPC-only and requires an archive row and audit.
 
 drop policy if exists tests_select on public.test_definitions;
@@ -175,19 +175,19 @@ create policy tests_select on public.test_definitions for select to authenticate
 using (app_private.can_access_institution(institution_id));
 drop policy if exists tests_update on public.test_definitions;
 create policy tests_update on public.test_definitions for update to authenticated
-using (app_private.can_access_institution(institution_id) and app_private.has_permission('tests.write'))
-with check (app_private.can_access_institution(institution_id) and app_private.has_permission('tests.write'));
+using (app_private.can_access_institution(institution_id) and app_private.has_permission('tests.write', institution_id))
+with check (app_private.can_access_institution(institution_id) and app_private.has_permission('tests.write', institution_id));
 
 drop policy if exists sur20_barmes_select on public.sur20_barmes;
 create policy sur20_barmes_select on public.sur20_barmes for select to authenticated
 using (app_private.can_access_institution(institution_id));
 drop policy if exists sur20_barmes_insert on public.sur20_barmes;
 create policy sur20_barmes_insert on public.sur20_barmes for insert to authenticated
-with check (app_private.can_access_institution(institution_id) and app_private.has_permission('barme.write'));
+with check (app_private.can_access_institution(institution_id) and app_private.has_permission('barme.write', institution_id));
 drop policy if exists sur20_barmes_update on public.sur20_barmes;
 create policy sur20_barmes_update on public.sur20_barmes for update to authenticated
-using (app_private.can_access_institution(institution_id) and app_private.has_permission('barme.write'))
-with check (app_private.can_access_institution(institution_id) and app_private.has_permission('barme.write'));
+using (app_private.can_access_institution(institution_id) and app_private.has_permission('barme.write', institution_id))
+with check (app_private.can_access_institution(institution_id) and app_private.has_permission('barme.write', institution_id));
 
 drop policy if exists legacy_barmes_select on public.legacy_barmes;
 create policy legacy_barmes_select on public.legacy_barmes for select to authenticated
@@ -198,11 +198,11 @@ create policy students_select on public.students for select to authenticated
 using (app_private.can_access_institution(institution_id));
 drop policy if exists students_insert on public.students;
 create policy students_insert on public.students for insert to authenticated
-with check (app_private.can_access_institution(institution_id) and app_private.has_permission('students.write'));
+with check (app_private.can_access_institution(institution_id) and app_private.has_permission('students.write', institution_id));
 drop policy if exists students_update on public.students;
 create policy students_update on public.students for update to authenticated
-using (app_private.can_access_institution(institution_id) and app_private.has_permission('students.write'))
-with check (app_private.can_access_institution(institution_id) and app_private.has_permission('students.write'));
+using (app_private.can_access_institution(institution_id) and app_private.has_permission('students.write', institution_id))
+with check (app_private.can_access_institution(institution_id) and app_private.has_permission('students.write', institution_id));
 -- Students are archived by UPDATE status; direct DELETE is not granted.
 
 drop policy if exists student_notes_select on public.student_notes;
@@ -212,26 +212,26 @@ drop policy if exists student_notes_insert on public.student_notes;
 create policy student_notes_insert on public.student_notes for insert to authenticated
 with check (
   app_private.can_access_institution(institution_id)
-  and app_private.has_permission('notes.write')
+  and app_private.has_permission('notes.write', institution_id)
   and author_id = auth.uid()
 );
 drop policy if exists student_notes_update on public.student_notes;
 create policy student_notes_update on public.student_notes for update to authenticated
-using (app_private.can_access_institution(institution_id) and app_private.has_permission('notes.write') and author_id = auth.uid())
-with check (app_private.can_access_institution(institution_id) and app_private.has_permission('notes.write') and author_id = auth.uid());
+using (app_private.can_access_institution(institution_id) and app_private.has_permission('notes.write', institution_id) and author_id = auth.uid())
+with check (app_private.can_access_institution(institution_id) and app_private.has_permission('notes.write', institution_id) and author_id = auth.uid());
 drop policy if exists student_notes_delete on public.student_notes;
 create policy student_notes_delete on public.student_notes for delete to authenticated
-using (app_private.can_access_institution(institution_id) and app_private.has_permission('notes.write') and author_id = auth.uid());
+using (app_private.can_access_institution(institution_id) and app_private.has_permission('notes.write', institution_id) and author_id = auth.uid());
 
 drop policy if exists cancellations_select on public.test_cancellations;
 create policy cancellations_select on public.test_cancellations for select to authenticated
 using (app_private.can_access_institution(institution_id));
 drop policy if exists cancellations_insert on public.test_cancellations;
 create policy cancellations_insert on public.test_cancellations for insert to authenticated
-with check (app_private.can_access_institution(institution_id) and app_private.has_permission('tests.cancel'));
+with check (app_private.can_access_institution(institution_id) and app_private.has_permission('tests.cancel', institution_id));
 drop policy if exists cancellations_delete on public.test_cancellations;
 create policy cancellations_delete on public.test_cancellations for delete to authenticated
-using (app_private.can_access_institution(institution_id) and app_private.has_permission('tests.cancel'));
+using (app_private.can_access_institution(institution_id) and app_private.has_permission('tests.cancel', institution_id));
 
 -- -----------------------------------------------------------------------------
 -- Records
@@ -241,11 +241,11 @@ create policy results_select on public.results for select to authenticated
 using (app_private.can_access_institution(institution_id));
 drop policy if exists results_insert on public.results;
 create policy results_insert on public.results for insert to authenticated
-with check (app_private.can_access_institution(institution_id) and app_private.has_permission('results.write'));
+with check (app_private.can_access_institution(institution_id) and app_private.has_permission('results.write', institution_id));
 drop policy if exists results_update on public.results;
 create policy results_update on public.results for update to authenticated
-using (app_private.can_access_institution(institution_id) and app_private.has_permission('results.write'))
-with check (app_private.can_access_institution(institution_id) and app_private.has_permission('results.write'));
+using (app_private.can_access_institution(institution_id) and app_private.has_permission('results.write', institution_id))
+with check (app_private.can_access_institution(institution_id) and app_private.has_permission('results.write', institution_id));
 
 drop policy if exists result_history_select on public.result_status_history;
 create policy result_history_select on public.result_status_history for select to authenticated
@@ -256,47 +256,51 @@ create policy attendance_select on public.attendance for select to authenticated
 using (app_private.can_access_institution(institution_id));
 drop policy if exists attendance_insert on public.attendance;
 create policy attendance_insert on public.attendance for insert to authenticated
-with check (app_private.can_access_institution(institution_id) and app_private.has_permission('attendance.write'));
+with check (app_private.can_access_institution(institution_id) and app_private.has_permission('attendance.write', institution_id));
 drop policy if exists attendance_update on public.attendance;
 create policy attendance_update on public.attendance for update to authenticated
-using (app_private.can_access_institution(institution_id) and app_private.has_permission('attendance.write'))
-with check (app_private.can_access_institution(institution_id) and app_private.has_permission('attendance.write'));
+using (app_private.can_access_institution(institution_id) and app_private.has_permission('attendance.write', institution_id))
+with check (app_private.can_access_institution(institution_id) and app_private.has_permission('attendance.write', institution_id));
 
 drop policy if exists sessions_select on public.sessions;
 create policy sessions_select on public.sessions for select to authenticated
 using (app_private.can_access_institution(institution_id));
 drop policy if exists sessions_insert on public.sessions;
 create policy sessions_insert on public.sessions for insert to authenticated
-with check (app_private.can_access_institution(institution_id) and app_private.has_permission('sessions.write'));
+with check (
+  app_private.can_access_institution(institution_id)
+  and app_private.has_permission('sessions.write', institution_id)
+  and (app_private.role_for_institution(institution_id) <> 'coach'::public.app_role or coach_id = (select auth.uid()))
+);
 
 drop policy if exists rehab_select on public.rehab_handled;
 create policy rehab_select on public.rehab_handled for select to authenticated
 using (app_private.can_access_institution(institution_id));
 drop policy if exists rehab_insert on public.rehab_handled;
 create policy rehab_insert on public.rehab_handled for insert to authenticated
-with check (app_private.can_access_institution(institution_id) and app_private.has_permission('attendance.write'));
+with check (app_private.can_access_institution(institution_id) and app_private.has_permission('attendance.write', institution_id));
 
 drop policy if exists hooper_select on public.hooper;
 create policy hooper_select on public.hooper for select to authenticated
 using (app_private.can_access_institution(institution_id));
 drop policy if exists hooper_insert on public.hooper;
 create policy hooper_insert on public.hooper for insert to authenticated
-with check (app_private.can_access_institution(institution_id) and app_private.has_permission('hooper.write'));
+with check (app_private.can_access_institution(institution_id) and app_private.has_permission('hooper.write', institution_id));
 drop policy if exists hooper_update on public.hooper;
 create policy hooper_update on public.hooper for update to authenticated
-using (app_private.can_access_institution(institution_id) and app_private.has_permission('hooper.write'))
-with check (app_private.can_access_institution(institution_id) and app_private.has_permission('hooper.write'));
+using (app_private.can_access_institution(institution_id) and app_private.has_permission('hooper.write', institution_id))
+with check (app_private.can_access_institution(institution_id) and app_private.has_permission('hooper.write', institution_id));
 
 drop policy if exists measurements_select on public.measurements;
 create policy measurements_select on public.measurements for select to authenticated
 using (app_private.can_access_institution(institution_id));
 drop policy if exists measurements_insert on public.measurements;
 create policy measurements_insert on public.measurements for insert to authenticated
-with check (app_private.can_access_institution(institution_id) and app_private.has_permission('measurements.write'));
+with check (app_private.can_access_institution(institution_id) and app_private.has_permission('measurements.write', institution_id));
 drop policy if exists measurements_update on public.measurements;
 create policy measurements_update on public.measurements for update to authenticated
-using (app_private.can_access_institution(institution_id) and app_private.has_permission('measurements.write'))
-with check (app_private.can_access_institution(institution_id) and app_private.has_permission('measurements.write'));
+using (app_private.can_access_institution(institution_id) and app_private.has_permission('measurements.write', institution_id))
+with check (app_private.can_access_institution(institution_id) and app_private.has_permission('measurements.write', institution_id));
 
 -- -----------------------------------------------------------------------------
 -- Communication and private notebook
@@ -309,7 +313,7 @@ using (
 );
 drop policy if exists conversations_insert on public.conversations;
 create policy conversations_insert on public.conversations for insert to authenticated
-with check (app_private.can_access_institution(institution_id) and app_private.has_permission('conversations.write'));
+with check (app_private.can_access_institution(institution_id) and app_private.has_permission('conversations.write', institution_id));
 
 drop policy if exists participants_select on public.conversation_participants;
 create policy participants_select on public.conversation_participants for select to authenticated
@@ -319,7 +323,7 @@ using (
 );
 drop policy if exists participants_insert on public.conversation_participants;
 create policy participants_insert on public.conversation_participants for insert to authenticated
-with check (app_private.can_access_institution(institution_id) and app_private.has_permission('conversations.write'));
+with check (app_private.can_access_institution(institution_id) and app_private.has_permission('conversations.write', institution_id));
 
 drop policy if exists messages_select on public.messages;
 create policy messages_select on public.messages for select to authenticated
@@ -331,7 +335,7 @@ drop policy if exists messages_insert on public.messages;
 create policy messages_insert on public.messages for insert to authenticated
 with check (
   app_private.can_access_institution(institution_id)
-  and app_private.has_permission('conversations.write')
+  and app_private.has_permission('conversations.write', institution_id)
   and app_private.is_conversation_participant(conversation_id)
   and sender_id = auth.uid()
 );
@@ -360,19 +364,18 @@ with check (
 -- Coach private notebook: owner-only for every operation.
 drop policy if exists notebook_select on public.coach_notebook;
 create policy notebook_select on public.coach_notebook for select to authenticated
-using (owner_id = auth.uid() and app_private.has_permission('notebook.write'));
+using (owner_id = auth.uid() and app_private.has_permission('notebook.write', institution_id));
 drop policy if exists notebook_insert on public.coach_notebook;
 create policy notebook_insert on public.coach_notebook for insert to authenticated
-with check (owner_id = auth.uid() and app_private.has_permission('notebook.write'));
+with check (owner_id = auth.uid() and app_private.has_permission('notebook.write', institution_id));
 drop policy if exists notebook_update on public.coach_notebook;
 create policy notebook_update on public.coach_notebook for update to authenticated
-using (owner_id = auth.uid() and app_private.has_permission('notebook.write'))
-with check (owner_id = auth.uid() and app_private.has_permission('notebook.write'));
+using (owner_id = auth.uid() and app_private.has_permission('notebook.write', institution_id))
+with check (owner_id = auth.uid() and app_private.has_permission('notebook.write', institution_id));
 drop policy if exists notebook_delete on public.coach_notebook;
 create policy notebook_delete on public.coach_notebook for delete to authenticated
-using (owner_id = auth.uid() and app_private.has_permission('notebook.write'));
+using (owner_id = auth.uid() and app_private.has_permission('notebook.write', institution_id));
 
--- -----------------------------------------------------------------------------
 -- Programs, audit and archives
 -- -----------------------------------------------------------------------------
 drop policy if exists programs_select on public.programs;
@@ -380,11 +383,11 @@ create policy programs_select on public.programs for select to authenticated
 using (app_private.can_access_institution(institution_id));
 drop policy if exists programs_insert on public.programs;
 create policy programs_insert on public.programs for insert to authenticated
-with check (app_private.can_access_institution(institution_id) and app_private.has_permission('programs.write'));
+with check (app_private.can_access_institution(institution_id) and app_private.has_permission('programs.write', institution_id));
 drop policy if exists programs_update on public.programs;
 create policy programs_update on public.programs for update to authenticated
-using (app_private.can_access_institution(institution_id) and app_private.has_permission('programs.write'))
-with check (app_private.can_access_institution(institution_id) and app_private.has_permission('programs.write'));
+using (app_private.can_access_institution(institution_id) and app_private.has_permission('programs.write', institution_id))
+with check (app_private.can_access_institution(institution_id) and app_private.has_permission('programs.write', institution_id));
 
 drop policy if exists audit_select on public.audit_log;
 -- Supervisors do NOT receive direct SELECT on full audit payloads. They use
@@ -393,15 +396,16 @@ drop policy if exists audit_select on public.audit_log;
 create policy audit_select on public.audit_log for select to authenticated
 using (
   app_private.can_access_institution(institution_id)
-  and app_private.current_role() not in ('coach', 'supervisor')
+  and app_private.has_permission('audit.read', institution_id)
+  and app_private.current_role() is distinct from 'supervisor'::public.app_role
 );
 
 drop policy if exists year_archive_select on public.year_deletion_archive;
 create policy year_archive_select on public.year_deletion_archive for select to authenticated
-using (app_private.can_access_institution(institution_id) and app_private.current_role() <> 'coach');
+using (app_private.can_access_institution(institution_id) and app_private.role_for_institution(institution_id) <> 'coach'::public.app_role);
 drop policy if exists program_archive_select on public.program_deletion_archive;
 create policy program_archive_select on public.program_deletion_archive for select to authenticated
-using (app_private.can_access_institution(institution_id) and app_private.current_role() <> 'coach');
+using (app_private.can_access_institution(institution_id) and app_private.role_for_institution(institution_id) <> 'coach'::public.app_role);
 drop policy if exists barme_cleanup_select on public.barme_cleanup_log;
 create policy barme_cleanup_select on public.barme_cleanup_log for select to authenticated
-using (app_private.can_access_institution(institution_id) and app_private.has_permission('barme.write'));
+using (app_private.can_access_institution(institution_id) and app_private.has_permission('barme.write', institution_id));

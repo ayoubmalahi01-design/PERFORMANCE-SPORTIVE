@@ -8,6 +8,7 @@ import {
   canAccessInstitution,
   cancelInvitation as cancelInvitationDomain,
   createInvitation as createInvitationDomain,
+  createInstitution as createInstitutionDomain,
   createSession,
   ensureSeeded,
   institutionIdFor,
@@ -20,8 +21,8 @@ import {
   visibleInstitutionIds
 } from '../lib/db.js'
 import { dirFor, makeT } from '../lib/i18n.js'
-import { getBackendStatus, getSupabase, isSupabaseMode, verifyConfig } from '../lib/supabaseClient.js'
-import { loadSnapshot, persistMutations } from '../lib/supabase/dbAdapter.js'
+import { getBackendStatus, getSupabase, isProductionConfigurationError, isSupabaseMode, verifyConfig } from '../lib/supabaseClient.js'
+import { createInstitutionRemote, loadSnapshot, persistMutations } from '../lib/supabase/dbAdapter.js'
 import {
   acceptExistingSessionInvitation,
   onAuthStateChange,
@@ -74,6 +75,12 @@ export function AppProvider({ children }) {
   const refreshRef = useRef(null)
 
   const refresh = useCallback(async () => {
+    if (isProductionConfigurationError()) {
+      setDb(null)
+      setUser(null)
+      setBackend({ ...verifyConfig(), mode: 'configuration_error', labelKey: 'settings.backendError', error: 'supabase_configuration_required' })
+      return null
+    }
     if (isSupabaseMode()) {
       const snapshot = await loadSnapshot()
       setDb(snapshot.db)
@@ -91,7 +98,11 @@ export function AppProvider({ children }) {
     let cancelled = false
     ;(async () => {
       try {
-        if (isSupabaseMode()) {
+        if (isProductionConfigurationError()) {
+          setDb(null)
+          setUser(null)
+          setBackend({ ...verifyConfig(), mode: 'configuration_error', labelKey: 'settings.backendError', error: 'supabase_configuration_required' })
+        } else if (isSupabaseMode()) {
           let snapshot = await loadSnapshot()
           if (cancelled) return
           // A confirmed invitation link carries ?invite=<token>. Supabase Auth
@@ -195,6 +206,7 @@ export function AppProvider({ children }) {
   }, [])
 
   const login = useCallback(async (email, password) => {
+    if (isProductionConfigurationError()) return { ok: false, error: 'supabase_configuration_required' }
     if (isSupabaseMode()) {
       try {
         await signInWithPassword(email, password)
@@ -228,6 +240,7 @@ export function AppProvider({ children }) {
 
   /** Accept a secure invitation token and enter pending membership. */
   const acceptInvitation = useCallback(async (token, password, email) => {
+    if (isProductionConfigurationError()) return { ok: false, error: 'supabase_configuration_required' }
     if (!token) return { ok: false, error: 'token' }
     if (isSupabaseMode()) {
       try {
@@ -296,6 +309,7 @@ export function AppProvider({ children }) {
    * Supabase mode.
    */
   const mutate = useCallback(async mutator => {
+    if (isProductionConfigurationError()) return { ok: false, error: 'supabase_configuration_required' }
     const current = isSupabaseMode() ? db : (loadDB() || db)
     if (!current) return { ok: false, error: 'not_ready' }
     const draft = clone(current)
@@ -317,6 +331,36 @@ export function AppProvider({ children }) {
       return remoteError(error, 'storage')
     }
   }, [db, user])
+
+  /**
+   * Platform-only institution registration. Works with an empty institution
+   * table: no institution scope or override is required to create the first
+   * institution. The creator is granted access to the new institution only.
+   */
+  const createInstitution = useCallback(async data => {
+    if (isProductionConfigurationError()) return { ok: false, error: 'supabase_configuration_required' }
+    if (isSupabaseMode()) {
+      try {
+        const institution = await createInstitutionRemote(db, user, data)
+        const snapshot = await loadSnapshot()
+        if (snapshot.db) setDb(snapshot.db)
+        if (snapshot.user) setUser(snapshot.user)
+        setBackend(snapshot.status)
+        setInstitutionOverride(institution.id)
+        setSelectedYearId(null)
+        return { ok: true, institution }
+      } catch (error) {
+        return remoteError(error, 'institution_create_failed')
+      }
+    }
+    const result = await mutate((draft, actor) => createInstitutionDomain(draft, actor, data))
+    if (result.ok) {
+      if (result.user) setUser({ ...user, ...result.user })
+      setInstitutionOverride(result.institution.id)
+      setSelectedYearId(null)
+    }
+    return result
+  }, [db, user, mutate])
 
   const sendInvitation = useCallback(async data => {
     if (isSupabaseMode()) {
@@ -413,6 +457,7 @@ export function AppProvider({ children }) {
     setSelectedYearId,
     canAccessInstitution: id => canAccessInstitution(user, id, institutionOverride),
     mutate,
+    createInstitution,
     refresh,
     sendInvitation,
     manageInvitation,
@@ -426,7 +471,7 @@ export function AppProvider({ children }) {
   }), [
     ready, db, user, lang, t, setLang, login, acceptInvitation, logout, navigate, route,
     institutionId, institution, institutionOverride, visibleInstitutions,
-    effectiveYearId, mutate, refresh, sendInvitation, manageInvitation,
+    effectiveYearId, mutate, createInstitution, refresh, sendInvitation, manageInvitation,
     toast, toasts, dismissToast, backend
   ])
 

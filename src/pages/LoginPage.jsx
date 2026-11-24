@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { Activity, Languages, LogIn, MailCheck, ShieldCheck } from 'lucide-react'
 import { useApp } from '../context/AppContext.jsx'
 import { DEMO_PASSWORD, institutionName } from '../lib/db.js'
+import { isProductionConfigurationError } from '../lib/supabaseClient.js'
 import { LANGUAGES } from '../lib/i18n.js'
 import { Button, Card, Field, Input } from '../components/ui.jsx'
 
@@ -16,8 +17,9 @@ function invitationTokenFromUrl() {
 export default function LoginPage() {
   const { db, login, acceptInvitation, t, lang, setLang, supabaseClient } = useApp()
   const isRemote = Boolean(supabaseClient)
-  const [email, setEmail] = useState(isRemote ? '' : 'director@demo.tn')
-  const [password, setPassword] = useState(isRemote ? '' : DEMO_PASSWORD)
+  const productionConfigError = isProductionConfigurationError()
+  const [email, setEmail] = useState(isRemote || productionConfigError ? '' : 'director@demo.tn')
+  const [password, setPassword] = useState(isRemote || productionConfigError ? '' : DEMO_PASSWORD)
   const [token, setToken] = useState(invitationTokenFromUrl)
   const [inviteEmail, setInviteEmail] = useState('')
   const [invitePassword, setInvitePassword] = useState('')
@@ -81,13 +83,19 @@ export default function LoginPage() {
             </button>
           ))}
         </div>
-        <div className="login-note">
-          <ShieldCheck size={16} />
-          <span>{t(isRemote ? 'auth.remoteNote' : 'auth.localNote')}</span>
-        </div>
+        {!productionConfigError ? (
+          <div className="login-note">
+            <ShieldCheck size={16} />
+            <span>{t(isRemote ? 'auth.remoteNote' : 'auth.localNote')}</span>
+          </div>
+        ) : null}
       </div>
 
       <Card className="login-card" title={t('auth.title')} subtitle={t('auth.subtitle')}>
+        {productionConfigError ? (
+          <div className="form-error" role="alert">{t('auth.productionConfigMissing')}</div>
+        ) : (
+          <>
         <form onSubmit={submit} className="form-stack">
           <Field label={t('common.email')} required>
             <Input type="email" value={email} onChange={e => setEmail(e.target.value)} autoComplete="username" required />
@@ -125,7 +133,7 @@ export default function LoginPage() {
           {inviteResult ? <div className="form-success">{inviteResult}</div> : null}
         </div>
 
-        {!isRemote ? (
+        {!isRemote && !productionConfigError ? (
           <div className="demo-accounts">
             <h3>{t('auth.demoAccounts')}</h3>
             {users.map(account => (
@@ -141,6 +149,8 @@ export default function LoginPage() {
             <p className="muted small">{DEMO_PASSWORD}</p>
           </div>
         ) : null}
+          </>
+        )}
       </Card>
     </div>
   )
