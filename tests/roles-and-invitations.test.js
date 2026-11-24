@@ -7,6 +7,7 @@ import {
   MEMBERSHIP_STATUSES,
   activeTrainingYear,
   addHooper,
+  addSession,
   addMeasurement,
   approveMembership,
   assertInstitutionAccess,
@@ -99,20 +100,22 @@ test('legacy manager records normalize to director while keeping identity and me
   assert.deepEqual(audit.newValue, { role: 'director', accounts: 1 })
 })
 
-test('coach institutional writing is limited to Hooper and attendance, with a private notebook', async () => {
+test('coach can log own sessions, attendance and Hooper, view audit, and keep a private notebook', async () => {
   const db = await buildSeed()
   const coach = user(db, 'u-coach')
   const year = activeTrainingYear(db, 'inst-main')
 
-  assert.deepEqual([...COACH_INSTITUTIONAL_WRITE_EXCEPTIONS], ['hooper.write', 'attendance.write'])
+  assert.deepEqual([...COACH_INSTITUTIONAL_WRITE_EXCEPTIONS], ['hooper.write', 'attendance.write', 'sessions.write'])
   assert.deepEqual([...COACH_PRIVATE_ACTIONS], ['notebook.write'])
   assert.equal(can(coach, 'hooper.write'), true)
   assert.equal(can(coach, 'attendance.write'), true)
+  assert.equal(can(coach, 'sessions.write'), true)
+  assert.equal(can(coach, 'audit.read'), true)
   assert.equal(can(coach, 'notebook.write'), true)
   assert.equal(can(coach, 'reports.view'), true)
   assert.equal(can(coach, 'years.view'), true)
   for (const action of PERMISSIONS.director) {
-    if (['hooper.write', 'attendance.write', 'reports.view', 'years.view'].includes(action)) continue
+    if (['hooper.write', 'attendance.write', 'sessions.write', 'audit.read', 'reports.view', 'years.view'].includes(action)) continue
     assert.equal(can(coach, action), false, `coach must not inherit director action ${action}`)
   }
   for (const action of ['platform.users.write', 'platform.invitations.write', 'platform.audit.read']) {
@@ -129,6 +132,12 @@ test('coach institutional writing is limited to Hooper and attendance, with a pr
     records: [{ studentId: 'st-1', status: 'present' }]
   })
   assert.equal(attendance.ok, true)
+  const session = addSession(db, coach, {
+    date: '2026-03-01', sectionId: 'sec-1', trainingYearId: year.id, start: '08:00', end: '09:00'
+  })
+  assert.equal(session.ok, true)
+  assert.equal(session.session.coachId, coach.id)
+  assert.equal(session.session.coachName, coach.name)
   assert.equal(addMeasurement(db, coach, {
     studentId: 'st-1', date: '2026-03-01', weightKg: 50, heightCm: 160
   }).error, 'forbidden', 'measurements are not a coach write exception')

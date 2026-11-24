@@ -62,16 +62,18 @@ test('local sessions expire after the configured TTL and reject unknown users', 
   assert.equal(readSession(createSession('missing-user'), db.users), null)
 })
 
-test('coach has exactly two write scopes: Hooper and attendance', async () => {
+test('coach write scopes are limited to attendance, Hooper and own sessions', async () => {
   const db = await buildSeed()
   const coach = user(db, 'u-coach')
   assert.equal(can(coach, 'hooper.write'), true)
   assert.equal(can(coach, 'attendance.write'), true)
+  assert.equal(can(coach, 'sessions.write'), true)
+  assert.equal(can(coach, 'audit.read'), true)
   for (const action of [
     'results.write', 'results.delete', 'bulk.write', 'tests.write', 'barme.write',
     'students.write', 'sections.write', 'years.write', 'tests.cancel',
     'programs.write', 'users.write', 'measurements.write', 'notes.write',
-    'reports.export', 'conversations.write', 'sessions.write', 'institutions.write'
+    'reports.export', 'conversations.write', 'institutions.write'
   ]) {
     assert.equal(can(coach, action), false, `coach must not have ${action}`)
   }

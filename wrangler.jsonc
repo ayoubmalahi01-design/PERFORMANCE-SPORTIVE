@@ -1,0 +1,12 @@
+// AUTHORITATIVE local Cloudflare configuration for `sport-performance`.
+// Preparation only: no deployment, no remote state change.
+// This is the single active config. There is deliberately no `main` worker
+// entry: this is a static-assets-only Workers site served from ./dist.
+// reference/cloudflare/configuration/wrangler.toml is HISTORICAL / DISABLED and must not be
+// used for deployment. See LOCAL_PREPARATION_ADDENDUM_2026-11-22.md.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "sport-performance",
+  "compatibility_date": "2026-11-09",
+  "assets": { "directory": "./dist", "not_found_handling": "single-page-application" }
+}
