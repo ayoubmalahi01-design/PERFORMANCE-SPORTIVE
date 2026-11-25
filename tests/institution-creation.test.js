@@ -23,7 +23,7 @@ async function emptyPlatformDb() {
   db.sur20Barmes = []
   db.invitations = []
   db.audit = []
-  const supervisor = db.users.find(item => item.role === 'supervisor')
+  const supervisor = db.users.find(item => item.role === 'platform_owner')
   supervisor.institutionAccess = []
   supervisor.institutionId = null
   return { db, supervisor }
@@ -96,7 +96,7 @@ test('coach, director, admin and pending supervisor cannot register an instituti
     assert.equal(db.institutions.length, before)
   }
 
-  const supervisor = db.users.find(item => item.role === 'supervisor')
+  const supervisor = db.users.find(item => item.role === 'platform_owner')
   const pending = { ...supervisor, membershipStatus: 'pending' }
   assert.equal(createInstitution(db, pending, { code: 'PENDING', nameAr: 'محاولة' }).error, 'forbidden')
   assert.equal(db.institutions.length, 0)
@@ -118,12 +118,12 @@ test('institution creation validates required fields, code format and duplicates
 test('existing demo login, roles and institutions remain intact', async () => {
   const db = await buildSeed()
   assert.equal(db.institutions.length, 2)
-  assert.ok(await authenticate(db, 'supervisor@demo.tn', 'Demo1234'))
+  assert.ok(await authenticate(db, 'ayoubmalleh772@gmail.com', 'Demo1234'))
   assert.ok(await authenticate(db, 'director@demo.tn', 'Demo1234'))
   assert.ok(await authenticate(db, 'coach@demo.tn', 'Demo1234'))
   assert.equal(await authenticate(db, 'coach@demo.tn', 'wrong'), null)
 
-  const supervisor = db.users.find(item => item.role === 'supervisor')
+  const supervisor = db.users.find(item => item.role === 'platform_owner')
   const coach = db.users.find(item => item.role === 'coach')
   assert.equal(can(supervisor, 'platform.institutions.write'), true)
   assert.equal(can(coach, 'platform.institutions.write'), false)

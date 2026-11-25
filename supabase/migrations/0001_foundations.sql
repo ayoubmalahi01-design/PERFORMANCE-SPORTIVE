@@ -32,7 +32,7 @@ grant usage on schema public to authenticated;
 -- -----------------------------------------------------------------------------
 
 do $$ begin
-  create type public.app_role as enum ('supervisor', 'director', 'admin', 'coach');
+  create type public.app_role as enum ('supervisor', 'platform_owner', 'director', 'admin', 'coach');
 exception when duplicate_object then null; end $$;
 
 do $$ begin
@@ -68,7 +68,7 @@ do $$ begin
 exception when duplicate_object then null; end $$;
 
 comment on type public.app_role is
-  'Only four approved roles exist. Legacy "manager" is normalized to "director" by trigger/RPC, never stored as a distinct role.';
+  'Public roles are platform_owner, director, admin and coach. The legacy supervisor enum label is retained only as an internal compatibility sentinel and is never assignable to a user or membership.';
 
 comment on schema app_private is
   'Private SECURITY DEFINER helpers. No direct privileges are granted to client roles.';

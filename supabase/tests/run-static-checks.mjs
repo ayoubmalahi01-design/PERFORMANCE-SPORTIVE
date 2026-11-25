@@ -67,9 +67,9 @@ const sqlByFile = new Map(files.map(f => [f, fs.readFileSync(path.join(migration
 const allSql = [...sqlByFile.values()].join('\n')
 
 // --- Migration order and structure -----------------------------------------
-check('migrations: exactly 12 numbered files', files.length === 12, files.join(', '))
+check('migrations: exactly 14 numbered files', files.length === 14, files.join(', '))
 const numbers = files.map(f => Number(f.slice(0, 4)))
-check('migrations: sequential numbering 0001-0012',
+check('migrations: sequential numbering 0001-0014',
   numbers.every((n, i) => n === i + 1), numbers.join(','))
 for (const [name, sql] of sqlByFile) {
   const n = name.slice(0, 4)
@@ -216,8 +216,15 @@ check('institutions: RPC does not trust a client creator or permission argument'
   return /v_actor\s+uuid\s*:=\s*auth\.uid\(\)/i.test(atomicSql)
     && !/p_created_by|p_creator|p_role|p_permission|p_user_id/i.test(signature)
 })())
-check('authorization: four-role catalog seeded', ['supervisor', 'director', 'admin', 'coach']
-  .every(r => new RegExp(`\\('${r}'`, 'i').test(sqlByFile.get('0011_storage_and_seeds.sql') || '')))
+check('authorization: Platform Owner is the only public platform role and maps to the legacy permission catalog',
+  /platform_owner/.test(sqlByFile.get('0014_platform_owner_identity.sql') || '')
+  && /\('supervisor',\s*array\[/i.test(sqlByFile.get('0011_storage_and_seeds.sql') || '')
+  && ['director', 'admin', 'coach'].every(r => new RegExp(`\\('${r}'`, 'i').test(sqlByFile.get('0011_storage_and_seeds.sql') || '')))
+check('Platform Owner migration binds platform_owner to the exact owner identity',
+  /beb2a281-9927-4de3-a791-5d734efe84c4/.test(sqlByFile.get('0014_platform_owner_identity.sql') || '')
+  && /ayoubmalleh772@gmail\.com/.test(sqlByFile.get('0014_platform_owner_identity.sql') || '')
+  && /platform_owner_set_institution_access/.test(sqlByFile.get('0014_platform_owner_identity.sql') || '')
+  && /role not in \('supervisor'::public\.app_role, 'platform_owner'::public\.app_role\)/.test(sqlByFile.get('0014_platform_owner_identity.sql') || ''))
 check('authorization: manager only normalized, never seeded as a role',
   /normalize_role_text/.test(authSql) && !/\('manager'/.test(sqlByFile.get('0011_storage_and_seeds.sql') || ''))
 
@@ -234,7 +241,7 @@ check('invitations: duplicate live invitations prevented',
 check('invitations: expiration lifecycle present', /status = 'expired'/.test(invitationSql) && /app\.expire_invitations/.test(invitationSql))
 check('invitations: resend rotates token', /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+app\.resend_invitation/i.test(invitationSql)
   && /gen_random_bytes/.test(invitationSql.slice(invitationSql.indexOf('app.resend_invitation'), invitationSql.indexOf('app.cancel_invitation'))))
-check('invitations: supervisor-only approval', /only a supervisor may approve membership/i.test(invitationSql))
+check('invitations: Platform Owner-only approval', /only a supervisor may approve membership/i.test(invitationSql))
 check('invitations: 7-day TTL', /interval '7 days'/.test(invitationSql))
 check('invitations: token_hash column revoked from client SELECT',
   /revoke\s+select\s*\(token_hash\)\s+on\s+public\.invitations\s+from\s+authenticated/i.test(grantSql))
@@ -333,7 +340,7 @@ check('rpc: every app function call selects the app schema', (() => {
     const prefix = rpcText.slice(Math.max(0, call.index - 100), call.index)
     return /\.schema\(\s*['"]app['"]\s*\)\s*$/.test(prefix)
   })
-})(), 'expected 25 schema-scoped RPC call sites including atomic institution creation, supervisor audit, rehab follow-up and audited year/program deletion')
+})(), 'expected 25 schema-scoped RPC call sites including atomic institution creation and supervisor audit')
 check('rpc: .from() table access stays on the default public schema',
   !/\.schema\(\s*['"]app['"]\s*\)\s*\.from\s*\(/.test(rpcText) &&
   !/db\s*:\s*\{[^}]*schema\s*:/.test(rpcText))
@@ -383,9 +390,9 @@ const masterWithoutMigrations = masterSql
   .replace(/-- ={20,}.*$/gm, '')
   .replace(/-- BEGIN MIGRATION [\s\S]*?-- END MIGRATION .*$/gm, '')
 check('MASTER_SETUP.sql: standalone file is non-empty', masterSql.length > 100000, `bytes ${masterSql.length}`)
-check('MASTER_SETUP.sql: all 12 migrations embedded once in order', (() => {
+check('MASTER_SETUP.sql: bootstrap migrations 0001-0013 embedded once in order', (() => {
   const markers = [...masterSql.matchAll(/-- BEGIN MIGRATION (\d{4}_[^\s]+)/g)].map(m => m[1])
-  return markers.length === 12 && markers.every((name, i) => name === files[i])
+  return markers.length === 13 && markers.every((name, i) => name === files[i])
 })(), [...masterSql.matchAll(/-- BEGIN MIGRATION (\d{4}_[^\s]+)/g)].map(m => m[1]).join(','))
 check('MASTER_SETUP.sql: 0012 is embedded for new-empty-project bootstrap only',
   masterSql.includes('0012_atomic_institution_creation.sql')

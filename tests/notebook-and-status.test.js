@@ -40,7 +40,7 @@ function resultPayload(db, overrides = {}) {
 test('private notebook entries are owner-only and ignore forged ownership', async () => {
   const db = await buildSeed()
   const coach = user(db, 'u-coach')
-  const supervisor = user(db, 'u-super')
+  const supervisor = user(db, 'beb2a281-9927-4de3-a791-5d734efe84c4')
   const auditBefore = db.audit.length
 
   const created = addNotebookEntry(db, coach, {
@@ -86,7 +86,7 @@ test('no supervisor, director, admin or other coach can read or mutate a private
   const otherCoach = user(db, 'u-coach2')
   const director = user(db, 'u-director')
   const admin = user(db, 'u-admin')
-  const supervisor = user(db, 'u-super')
+  const supervisor = user(db, 'beb2a281-9927-4de3-a791-5d734efe84c4')
   const scopedSupervisor = { ...supervisor, institutionAccess: ['inst-main'] }
   const created = addNotebookEntry(db, owner, { text: 'only for the owner' })
   assert.equal(created.ok, true)

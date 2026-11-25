@@ -18,7 +18,7 @@ async function fixture() {
   const db = await buildSeed()
   const director = db.users.find(user => user.id === 'u-director')
   const otherManager = db.users.find(user => user.id === 'u-manager2')
-  const supervisor = db.users.find(user => user.id === 'u-super')
+  const supervisor = db.users.find(user => user.id === 'beb2a281-9927-4de3-a791-5d734efe84c4')
   const coach = db.users.find(user => user.id === 'u-coach')
   installSur20(db, director, 'inst-main')
   installSur20(db, otherManager, 'inst-second')

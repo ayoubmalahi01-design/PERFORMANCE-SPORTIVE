@@ -1,13 +1,13 @@
 # PERFORMANCE SPORTIVE — final Supabase preparation package
 
-Status: **LOCAL SOURCE PREPARATION + HOSTED MIGRATIONS 0012–0014 APPLIED; NO EDGE/CLOUDFLARE DEPLOYMENT**
+Status: **LOCAL SOURCE PREPARATION ONLY; MIGRATIONS 0013–0014 NOT EXECUTED; NO EDGE/CLOUDFLARE DEPLOYMENT**
 
 Target reference: `dnauaplmyccplqxfjzur`
 Target URL: `https://dnauaplmyccplqxfjzur.supabase.co`
 
 The obsolete project reference recorded in the historical analysis is excluded
 from this package.
-The target Supabase project was first inspected read-only. Additive migrations 0012–0014 were then applied and verified. No application rows were inserted/deleted; no Auth email setting, Storage bucket, Edge Function, DNS, GitHub, Cloudflare or secret change was performed.
+The target Supabase project was previously inspected read-only. This local package preparation did not execute any SQL, migration, Auth, Storage, Edge Function, DNS, GitHub, Cloudflare or secret change.
 
 ## Layout
 
@@ -16,7 +16,7 @@ supabase/
   MASTER_SETUP.sql          self-contained SQL Editor file (generated, ordered)
   .env.example             placeholder-only environment variables
   config.toml              local preparation skeleton (no credentials)
-  migrations/              0001–0012, the single source of truth
+  migrations/              0001–0014, the single source of truth
   functions/               secured Edge Functions (implemented, not deployed)
   patches/                 additive patches for the existing hosted project
   docs/                    architecture, schema, security, setup, recovery, decisions
@@ -36,11 +36,10 @@ supabase/
 
 ## Implemented in SQL
 
-- Four roles: `supervisor`, `director`, `admin`, `coach`; `manager` normalised
-  to `director` and never stored as a fifth role.
+- Public roles: `platform_owner`, `director`, `admin`, `coach`. The Platform Owner is bound to the exact account `ayoubmalleh772@gmail.com`; the old `supervisor` enum label remains only as an internal compatibility sentinel and cannot be assigned to a profile, membership or invitation. `manager` normalises to `director`.
 - Institution isolation through RLS predicates and SECURITY DEFINER helpers;
-  supervisor access is limited to explicit grants or institutions they created.
-- Hashed email invitations, pending membership, supervisor-only approval, fail-closed access.
+  Platform Owner access to private institution records is limited to explicit grants or institutions they created.
+- Hashed email invitations, pending membership, Platform Owner-only approval, fail-closed access.
 - BARÈME/result snapshots, result status history, append-only audit, retention archives.
 - Private Storage buckets with seven object policies and no client program DELETE.
 - Hooper 1–7, adult-only BMI, five-absence rehabilitation marker rules.
@@ -77,6 +76,5 @@ node scripts/build-supabase-package.mjs
 ```
 
 The first command is read-only. The second regenerates `MASTER_SETUP.sql` from
-the numbered migrations; it performs no network or database access. Hosted
-migrations 0012–0014 were applied separately and are recorded in the hosted history. ZIP building
+the numbered migrations; it performs no network or database access. Migrations 0013 and 0014 are prepared locally and have not been applied. Apply 0013, then 0014 only after confirming the exact owner Auth profile exists. The one-time `MASTER_SETUP.sql` includes 0001–0013 only and must never be run on the existing project. ZIP building
 requires the locked npm dependencies and a successful production build.

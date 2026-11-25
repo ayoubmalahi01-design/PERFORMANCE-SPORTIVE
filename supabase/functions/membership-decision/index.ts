@@ -23,7 +23,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
 Deno.serve(async (req: Request): Promise<Response> => handle(req, async () => {
   const client = userClient(bearer(req))
   const context = await requireContext(client)
-  if (context.role !== 'supervisor') {
+  if (context.role !== 'platform_owner') {
     throw Object.assign(new Error('forbidden'), { status: 403 })
   }
 

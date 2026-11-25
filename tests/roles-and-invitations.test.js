@@ -38,6 +38,7 @@ import {
   isInstitutionRole,
   isMembershipActive,
   isPlatformSupervisor,
+  isPlatformOwner,
   mutationInstitutionId,
   normalizeRole,
   visibleInstitutionIds
@@ -49,7 +50,7 @@ function user(db, id) {
 }
 
 test('only four official roles exist and manager has no visible role choice', () => {
-  assert.deepEqual([...ROLE_KEYS], ['supervisor', 'director', 'admin', 'coach'])
+  assert.deepEqual([...ROLE_KEYS], ['platform_owner', 'director', 'admin', 'coach'])
   assert.deepEqual(Object.keys(PERMISSIONS), [...ROLE_KEYS])
   assert.deepEqual(Object.keys(ROLE_LABEL_KEYS), [...ROLE_KEYS])
   assert.equal(ROLE_KEYS.includes('manager'), false)
@@ -61,8 +62,13 @@ test('only four official roles exist and manager has no visible role choice', ()
 
   assert.equal(normalizeRole('manager'), 'director')
   assert.equal(normalizeRole('director'), 'director')
-  assert.equal(normalizeRole('supervisor'), 'supervisor')
+  assert.equal(normalizeRole('supervisor'), 'platform_owner')
+  assert.equal(can({ id: 'not-owner', email: 'other@example.com', role: 'platform_owner' }, 'platform.users.write'), false)
   assert.equal(normalizeRole('unknown'), 'unknown')
+  const owner = { id: 'beb2a281-9927-4de3-a791-5d734efe84c4', email: 'ayoubmalleh772@gmail.com', role: 'platform_owner' }
+  assert.equal(isPlatformOwner(owner), true)
+  assert.equal(isPlatformOwner({ ...owner, id: 'different-user' }), false)
+  assert.equal(isPlatformOwner({ ...owner, email: 'someone@example.com' }), false)
 })
 
 test('legacy manager records normalize to director while keeping identity and metadata', async () => {
@@ -147,7 +153,7 @@ test('director, admin and supervisor boundaries remain exact', async () => {
   const db = await buildSeed()
   const director = user(db, 'u-director')
   const admin = user(db, 'u-admin')
-  const supervisor = user(db, 'u-super')
+  const supervisor = user(db, 'beb2a281-9927-4de3-a791-5d734efe84c4')
 
   for (const action of ['years.write', 'tests.cancel', 'institutions.write', 'invitations.write', 'users.write', 'results.write']) {
     assert.equal(can(director, action), true, `director must have ${action}`)
@@ -177,7 +183,7 @@ test('director, admin and supervisor boundaries remain exact', async () => {
 
 test('invitation authority cannot delegate upward or cross institutions', async () => {
   const db = await buildSeed()
-  const supervisor = user(db, 'u-super')
+  const supervisor = user(db, 'beb2a281-9927-4de3-a791-5d734efe84c4')
   const director = user(db, 'u-director')
   const admin = user(db, 'u-admin')
   const coach = user(db, 'u-coach')
@@ -185,7 +191,7 @@ test('invitation authority cannot delegate upward or cross institutions', async 
   for (const role of ['director', 'admin', 'coach']) {
     assert.equal(canInviteRole(supervisor, role, 'inst-main'), true)
   }
-  assert.equal(canInviteRole(supervisor, 'supervisor', 'inst-main'), false)
+  assert.equal(canInviteRole(supervisor, 'platform_owner', 'inst-main'), false)
   assert.equal(canInviteRole(supervisor, 'manager', 'inst-main'), true, 'legacy manager maps to director')
   assert.equal(canInviteRole(supervisor, 'unknown', 'inst-main'), false)
 
@@ -206,7 +212,7 @@ test('invitation authority cannot delegate upward or cross institutions', async 
 
 test('invitations persist only a token hash and expose the raw token once', async () => {
   const db = await buildSeed()
-  const supervisor = user(db, 'u-super')
+  const supervisor = user(db, 'beb2a281-9927-4de3-a791-5d734efe84c4')
   const created = await createInvitation(db, supervisor, {
     email: 'New.Director@Demo.tn', name: 'New Director', role: 'manager', institutionId: 'inst-main'
   })
@@ -286,7 +292,7 @@ test('acceptance is single-use, creates a pending member and requires supervisor
   const db = await buildSeed()
   const director = user(db, 'u-director')
   const admin = user(db, 'u-admin')
-  const supervisor = user(db, 'u-super')
+  const supervisor = user(db, 'beb2a281-9927-4de3-a791-5d734efe84c4')
   const created = await createInvitation(db, director, {
     email: 'pending@demo.tn', name: 'Pending Coach', role: 'coach'
   })
@@ -317,7 +323,7 @@ test('acceptance is single-use, creates a pending member and requires supervisor
 test('pending and rejected members have no permissions or institution scope', async () => {
   const db = await buildSeed()
   const director = user(db, 'u-director')
-  const supervisor = user(db, 'u-super')
+  const supervisor = user(db, 'beb2a281-9927-4de3-a791-5d734efe84c4')
   const created = await createInvitation(db, director, {
     email: 'scope@demo.tn', name: 'Scope Coach', role: 'coach'
   })
@@ -354,7 +360,7 @@ test('invitations and pending members are listed only for the entitled actor', a
   const director = user(db, 'u-director')
   const director2 = user(db, 'u-manager2')
   const admin = user(db, 'u-admin')
-  const supervisor = user(db, 'u-super')
+  const supervisor = user(db, 'beb2a281-9927-4de3-a791-5d734efe84c4')
 
   const first = await createInvitation(db, director, { email: 'list1@demo.tn', name: 'List One', role: 'coach' })
   const second = await createInvitation(db, director, { email: 'list2@demo.tn', name: 'List Two', role: 'admin' })

@@ -8,6 +8,7 @@ import {
   archiveTrainingYear,
   auditFor,
   buildSeed,
+  closeTrainingYear,
   permanentlyDeleteProgram,
   permanentlyDeleteTrainingYear,
   removeAmbiguousBarmeValues,
@@ -69,7 +70,7 @@ test('permanent program deletion requires director or admin, exact confirmation 
   const director = user(db, 'u-director')
   const admin = user(db, 'u-admin')
   const coach = user(db, 'u-coach')
-  const supervisor = user(db, 'u-super')
+  const supervisor = user(db, 'beb2a281-9927-4de3-a791-5d734efe84c4')
   const otherDirector = user(db, 'u-manager2')
   const created = addProgram(db, director, { institutionId: 'inst-main', ...programFile() })
   const foreign = addProgram(db, otherDirector, {
@@ -147,6 +148,8 @@ test('year deletion requests are non-destructive and active years cannot be perm
   assert.equal(permanentlyDeleteTrainingYear(db, director, year.id, confirmation).error, 'active_year')
 
   assert.equal(requestTrainingYearDeletion(db, coach, year.id).error, 'forbidden')
+  assert.equal(requestTrainingYearDeletion(db, director, year.id).error, 'active_year')
+  assert.equal(closeTrainingYear(db, director, year.id).ok, true)
   const requested = requestTrainingYearDeletion(db, director, year.id)
   assert.equal(requested.ok, true)
   assert.equal(year.deletionPending, true)
@@ -177,6 +180,8 @@ test('director-only permanent year deletion preserves all linked historical reco
   assert.equal(archived.ok, true)
   assert.equal(archived.year.status, 'archived')
   assert.equal(archived.year.archived, true)
+  assert.equal(permanentlyDeleteTrainingYear(db, director, yearId, { confirmation: 'PERMANENT_DELETE' }).error, 'deletion_not_requested')
+  assert.equal(requestTrainingYearDeletion(db, director, yearId).ok, true)
 
   const relatedBefore = {
     students: db.students.filter(item => item.trainingYearId === yearId).length,

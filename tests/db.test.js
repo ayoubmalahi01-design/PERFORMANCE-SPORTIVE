@@ -91,7 +91,7 @@ test('director, administration and supervisor boundaries are distinct', async ()
   const db = await buildSeed()
   const director = user(db, 'u-director')
   const admin = user(db, 'u-admin')
-  const supervisor = user(db, 'u-super')
+  const supervisor = user(db, 'beb2a281-9927-4de3-a791-5d734efe84c4')
 
   assert.equal(can(director, 'years.write'), true)
   assert.equal(can(director, 'tests.cancel'), true)
@@ -365,7 +365,7 @@ test('director cancellation preserves results but excludes the test from average
 
 test('student by id is actor-scoped and honours only explicit supervisor access', async () => {
   const db = await buildSeed()
-  const supervisor = user(db, 'u-super')
+  const supervisor = user(db, 'beb2a281-9927-4de3-a791-5d734efe84c4')
   const coach = user(db, 'u-coach')
 
   assert.equal(studentById(db, 'st-7', supervisor), null)

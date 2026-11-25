@@ -23,7 +23,7 @@ import {
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
-const INVITABLE_ROLES = new Set(['coach', 'director', 'admin', 'supervisor'])
+const INVITABLE_ROLES = new Set(['coach', 'director', 'admin'])
 
 type InvitationRow = {
   invitation_id?: string
@@ -50,13 +50,7 @@ async function deliver(email: string, redirectTo: string, metadata: Record<strin
 Deno.serve(async (req: Request): Promise<Response> => handle(req, async () => {
   const client = userClient(bearer(req))
   const context = await requireContext(client)
-  // Institution roles carry `invitations.write`; the platform supervisor carries
-  // `platform.invitations.write` instead. Either one may call this function; the
-  // role/institution scope is still enforced again by app.create_invitation.
-  const perms = Array.isArray(context.permissions) ? context.permissions : []
-  if (!perms.includes('invitations.write') && !perms.includes('platform.invitations.write')) {
-    return fail(req, 'forbidden', 403)
-  }
+  requirePermission(context, 'invitations.write')
 
   const body = await readBody(req)
   const action = body.action === 'resend' ? 'resend' : 'create'

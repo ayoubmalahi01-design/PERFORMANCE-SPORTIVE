@@ -11,6 +11,7 @@ import {
   backendStatus,
   buildSeed,
   bulkSaveResults,
+  closeTrainingYear,
   cancelledTestsFor,
   institutionById,
   markConversationRead,
@@ -35,7 +36,7 @@ test('approved view permissions are separated from export and management rights'
   const db = await buildSeed()
   const coach = user(db, 'u-coach')
   const admin = user(db, 'u-admin')
-  const supervisor = user(db, 'u-super')
+  const supervisor = user(db, 'beb2a281-9927-4de3-a791-5d734efe84c4')
   const legacyManager = user(db, 'u-manager')
 
   assert.equal(can(coach, 'reports.view'), true)
@@ -219,7 +220,7 @@ test('institution logo, explicit supervisor access and safe year deletion stay i
   const db = await buildSeed()
   const director = user(db, 'u-director')
   const admin = user(db, 'u-admin')
-  const supervisor = user(db, 'u-super')
+  const supervisor = user(db, 'beb2a281-9927-4de3-a791-5d734efe84c4')
   const logo = {
     mimeType: 'image/png', size: 100, fileName: 'logo.png',
     dataUrl: 'data:image/png;base64,AAAA'
@@ -242,6 +243,8 @@ test('institution logo, explicit supervisor access and safe year deletion stay i
   const year = activeTrainingYear(db, 'inst-main')
   const countBefore = db.trainingYears.length
   assert.equal(requestTrainingYearDeletion(db, admin, year.id).error, 'forbidden')
+  assert.equal(requestTrainingYearDeletion(db, director, year.id).error, 'active_year')
+  assert.equal(closeTrainingYear(db, director, year.id).ok, true)
   assert.equal(requestTrainingYearDeletion(db, director, year.id).ok, true)
   const stored = db.trainingYears.find(item => item.id === year.id)
   assert.equal(stored.deletionPending, true)
