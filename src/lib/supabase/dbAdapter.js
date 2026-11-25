@@ -328,20 +328,34 @@ function mapUser({ authUser, profile, context, memberships, accessRows, institut
   // does not depend solely on the optional explicit-access table or on the
   // institutions SELECT response being the only source of creator access.
   const contextInstitutions = Array.isArray(context?.institution_ids) ? context.institution_ids : []
+  const platformOwner = role === 'platform_owner'
+    && email === 'ayoubmalleh772@gmail.com'
+    && authUser.id === 'beb2a281-9927-4de3-a791-5d734efe84c4'
+  // Platform Owner: institutions returned by the RLS-filtered snapshot are
+  // within management scope. Including them keeps the selector/manage flows
+  // working even when legacy rows lack created_by/explicit access metadata;
+  // database RLS/RPCs remain the authoritative write gate.
+  const snapshotInstitutions = platformOwner ? (institutions || []).map(item => item.id).filter(Boolean) : []
   const institutionAccess = Array.from(new Set([
     ...explicitAccess,
     ...createdAccess,
-    ...contextInstitutions
+    ...contextInstitutions,
+    ...snapshotInstitutions
   ].filter(Boolean)))
   const institutionId = membership?.institution_id || institutionAccess[0] || contextInstitutions[0] || null
   return {
     id: authUser.id,
-    email: profile?.email || authUser.email || '',
+    email: profile?.account_status === 'deleted' ? '' : (profile?.email || authUser.email || ''),
     name: profile?.full_name || profile?.email || authUser.email || '',
     role,
     legacyRole: profile?.legacy_role || null,
     roleNormalizedFrom: profile?.role_normalized_from || null,
-    membershipStatus: role === 'platform_owner' ? 'active' : (membership?.status || (context?.active ? 'active' : 'pending')),
+    accountStatus: profile?.account_status || 'active',
+    membershipStatus: profile?.account_status === 'suspended' || profile?.account_status === 'deleted'
+      ? 'rejected'
+      : (role === 'platform_owner' ? (context?.active === false ? 'pending' : 'active') : (membership?.status || (context?.active ? 'active' : 'pending'))),
+    suspendedAt: profile?.suspended_at || null,
+    deletedAt: profile?.deleted_at || null,
     membershipId: membership?.id || null,
     institutionId,
     institutionAccess,
@@ -424,8 +438,11 @@ export async function loadSnapshot() {
         role: (row.platform_role || row.role || membership?.role) === 'supervisor'
           ? (String(row.email || '').toLowerCase() === 'ayoubmalleh772@gmail.com' && row.id === 'beb2a281-9927-4de3-a791-5d734efe84c4' ? 'platform_owner' : (membership?.role || 'coach'))
           : normalizeRole(row.platform_role || row.role || membership?.role),
-        membershipStatus: membership?.status
-          || ((row.platform_role || row.role) === 'platform_owner' || ((row.platform_role || row.role) === 'supervisor' && String(row.email || '').toLowerCase() === 'ayoubmalleh772@gmail.com' && row.id === 'beb2a281-9927-4de3-a791-5d734efe84c4') ? 'active' : 'pending'),
+        accountStatus: row.account_status || 'active',
+        membershipStatus: row.account_status === 'suspended' || row.account_status === 'deleted' ? 'rejected' : (membership?.status
+          || ((row.platform_role || row.role) === 'platform_owner' || ((row.platform_role || row.role) === 'supervisor' && String(row.email || '').toLowerCase() === 'ayoubmalleh772@gmail.com' && row.id === 'beb2a281-9927-4de3-a791-5d734efe84c4') ? 'active' : 'pending')),
+        suspendedAt: row.suspended_at || null,
+        deletedAt: row.deleted_at || null,
         institutionId: membership?.institution_id || (accessByUser.get(row.id) || [])[0]
           || (createdInstitutionsByUser.get(row.id) || [])[0] || null,
         institutionAccess: Array.from(new Set([

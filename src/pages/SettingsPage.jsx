@@ -39,7 +39,7 @@ export default function SettingsPage() {
     db, user, institutionId, institution, lang, setLang, t, mutate, refresh,
     createInstitution,
     toast, canDo, backendStatus, institutionOverride, setInstitutionOverride,
-    visibleInstitutions, sendInvitation, manageInvitation, supabaseClient
+    visibleInstitutions, institutionLoadError, sendInvitation, manageInvitation, manageAccount, supabaseClient
   } = useApp()
   const [sectionNameValue, setSectionNameValue] = useState('')
   const [institutionForm, setInstitutionForm] = useState({ code: '', nameAr: '', nameFr: '', nameEn: '' })
@@ -154,6 +154,21 @@ export default function SettingsPage() {
     setInviteToken(result.token || '')
     setInviteForm(current => ({ ...current, name: '', email: '' }))
     toast(t(result.emailSent ? 'invitations.emailDelivered' : 'invitations.sent'))
+  }
+
+  const accountAction = async (action, account) => {
+    const label = action === 'delete' ? t('accounts.confirmDelete')
+      : action === 'suspend' ? t('accounts.confirmSuspend') : t('accounts.confirmRestore')
+    if (!window.confirm(`${label}\n${account.name || account.email}`)) return
+    const reason = action === 'suspend' || action === 'delete'
+      ? (window.prompt(t('accounts.reasonPrompt'), '') || '') : ''
+    if ((action === 'suspend' || action === 'delete') && !reason.trim()) return
+    const result = await manageAccount(account.id, action, reason.trim())
+    if (!result.ok) {
+      toast(t('errors.generic'), 'error')
+      return
+    }
+    toast(t(action === 'delete' ? 'accounts.deleted' : action === 'suspend' ? 'accounts.suspended' : 'accounts.restored'))
   }
 
   const invitationAction = async (action, memberOrId) => {
@@ -322,15 +337,22 @@ export default function SettingsPage() {
             </Field>
             {user.role === 'platform_owner' ? (
               <Field label={t('common.institution')} hint={t('settings.supervisorOnly')}>
-                <Select
-                  value={institutionOverride || ''}
-                  onChange={e => setInstitutionOverride(e.target.value || null)}
-                >
-                  <option value="">{t('common.none')}</option>
-                  {visibleInstitutions.map(item => (
-                    <option key={item.id} value={item.id}>{institutionName(item, lang)}</option>
-                  ))}
-                </Select>
+                {institutionLoadError ? (
+                  <div className="form-stack">
+                    <div className="form-error" role="alert">{t('errors.institutionsLoadFailed')}</div>
+                    <Button type="button" variant="ghost" size="sm" onClick={() => refresh()}>{t('common.retry')}</Button>
+                  </div>
+                ) : (
+                  <Select
+                    value={institutionOverride || ''}
+                    onChange={e => setInstitutionOverride(e.target.value || null)}
+                  >
+                    <option value="">{t('common.none')}</option>
+                    {visibleInstitutions.map(item => (
+                      <option key={item.id} value={item.id}>{institutionName(item, lang)}</option>
+                    ))}
+                  </Select>
+                )}
               </Field>
             ) : null}
             <Field label={t('settings.language')}>
@@ -439,6 +461,31 @@ export default function SettingsPage() {
         ) : null}
       </div>
 
+      {user.role === 'platform_owner' ? (
+        <Card title={t('accounts.title')} subtitle={t('accounts.subtitle')}>
+          {!institutionId ? <Empty text={t('accounts.selectInstitution')} icon={Users} /> : users.length === 0 ? <Empty text={t('common.noData')} icon={Users} /> : (
+            <div className="table-wrap">
+              <table className="data-table compact">
+                <thead><tr><th>{t('settings.userName')}</th><th>{t('common.email')}</th><th>{t('common.role')}</th><th>{t('common.status')}</th><th>{t('common.actions')}</th></tr></thead>
+                <tbody>{users.filter(item => item.id !== user.id).map(item => (
+                  <tr key={item.id}>
+                    <td>{item.name}</td><td><small>{item.email || '—'}</small></td>
+                    <td>{t(`role.${item.role}`)}</td>
+                    <td><Badge tone={item.accountStatus === 'active' ? 'success' : item.accountStatus === 'suspended' ? 'warning' : 'danger'}>{t(`accounts.status.${item.accountStatus || 'active'}`)}</Badge></td>
+                    <td><div className="row-actions">
+                      {item.accountStatus === 'suspended' ? <Button size="sm" onClick={() => accountAction('restore', item)}>{t('accounts.restore')}</Button> : null}
+                      {item.accountStatus === 'active' ? <Button size="sm" variant="ghost" onClick={() => accountAction('suspend', item)}>{t('accounts.suspend')}</Button> : null}
+                      {item.accountStatus !== 'deleted' ? <Button size="sm" variant="danger" onClick={() => accountAction('delete', item)}>{t('accounts.delete')}</Button> : null}
+                    </div></td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          )}
+          <p className="muted small">{t('accounts.retentionNote')}</p>
+        </Card>
+      ) : null}
+
       <div className="grid-2">
         {canDo('sections.write') ? (
           <Card title={t('settings.sections')}>
@@ -506,14 +553,21 @@ export default function SettingsPage() {
             </Field>
             {user.role === 'platform_owner' ? (
               <Field label={t('invitations.institution')} required>
-                <Select value={inviteForm.institutionId} onChange={e => setInviteForm({ ...inviteForm, institutionId: e.target.value })} required>
-                  <option value="">{t('common.select')}</option>
-                  {visibleInstitutions.map(item => (
-                    <option key={item.id} value={item.id}>
-                      {institutionName(item, lang)}{item.code ? ` · ${item.code}` : ''}
-                    </option>
-                  ))}
-                </Select>
+                {institutionLoadError ? (
+                  <div className="form-stack">
+                    <div className="form-error" role="alert">{t('errors.institutionsLoadFailed')}</div>
+                    <Button type="button" variant="ghost" size="sm" onClick={() => refresh()}>{t('common.retry')}</Button>
+                  </div>
+                ) : (
+                  <Select value={inviteForm.institutionId} onChange={e => setInviteForm({ ...inviteForm, institutionId: e.target.value })} required>
+                    <option value="">{t('common.select')}</option>
+                    {visibleInstitutions.map(item => (
+                      <option key={item.id} value={item.id}>
+                        {institutionName(item, lang)}{item.code ? ` · ${item.code}` : ''}
+                      </option>
+                    ))}
+                  </Select>
+                )}
               </Field>
             ) : null}
             <div className="form-actions">

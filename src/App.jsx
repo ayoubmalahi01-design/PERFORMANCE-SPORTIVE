@@ -103,7 +103,7 @@ const PAGES = {
 export default function App() {
   const {
     ready, user, membershipStatus, db, t, lang, setLang, logout, navigate, route, institution,
-    institutionId, visibleInstitutions, canAccessInstitution,
+    institutionId, visibleInstitutions, canAccessInstitution, setInstitutionOverride,
     toasts, dismissToast
   } = useApp()
   const [menuOpen, setMenuOpen] = useState(false)
@@ -212,6 +212,27 @@ export default function App() {
             <span>{t(`nav.${safePage === 'student' ? 'students' : safePage}`)}</span>
           </div>
           <div className="topbar-actions">
+            {user.role === 'platform_owner' && visibleInstitutions.length > 0 ? (
+              <label className="institution-switch-wrap" title={t('platform.chooseInstitution')}>
+                <Building2 size={15} />
+                <select
+                  className="institution-switch"
+                  value={institutionId || ''}
+                  aria-label={t('platform.chooseInstitution')}
+                  onChange={event => {
+                    const nextId = event.target.value || null
+                    setInstitutionOverride(nextId)
+                    if (nextId) navigate('students')
+                    else navigate('dashboard')
+                  }}
+                >
+                  <option value="">{t('platform.chooseInstitution')}</option>
+                  {visibleInstitutions.map(item => (
+                    <option key={item.id} value={item.id}>{institutionName(item, lang)}{item.code ? ` · ${item.code}` : ''}</option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
             <div className="lang-switch" role="group" aria-label={t('app.language')}>
               {LANGUAGES.map(item => (
                 <button

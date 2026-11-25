@@ -664,3 +664,8 @@ code, .mono { font-family: "Cascadia Mono", Consolas, monospace; font-size: 0.86
   .content { padding: 0; }
   .card { box-shadow: none; border-color: #bbb; break-inside: avoid; }
 }
+
+/* Platform Owner institution context switcher */
+.institution-switch-wrap{display:flex;align-items:center;gap:7px;padding:0 10px;height:34px;border:1px solid var(--line);border-radius:9px;color:var(--ink-soft);background:var(--surface);min-width:0}
+.institution-switch{max-width:210px;border:0;background:transparent;color:var(--ink);font:inherit;font-size:12px;outline:none;min-width:110px}
+@media(max-width:760px){.institution-switch-wrap{max-width:150px;padding:0 7px}.institution-switch{max-width:115px;min-width:90px;font-size:10px}.topbar-actions{gap:6px}}

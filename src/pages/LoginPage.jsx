@@ -33,7 +33,13 @@ export default function LoginPage() {
     setBusy(true)
     const result = await login(email, password)
     setBusy(false)
-    if (!result.ok) setError(t('auth.invalid'))
+    if (!result.ok) {
+      const code = String(result.error || '')
+      const isCredentialFailure = ['invalid_credentials', 'invalid_grant', 'email_not_confirmed'].includes(code)
+      setError(isCredentialFailure
+        ? t('auth.invalid')
+        : `${t('auth.loginFailed')} ${String(result.message || code || 'unknown_error').slice(0, 240)}`)
+    }
   }
 
   const submitInvitation = async event => {

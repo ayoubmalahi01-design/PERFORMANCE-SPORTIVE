@@ -12,6 +12,7 @@ import {
   createSession,
   ensureSeeded,
   institutionIdFor,
+  isPlatformOwner,
   loadDB,
   readSession,
   rejectMembership as rejectMembershipDomain,
@@ -34,6 +35,7 @@ import {
   resendInvitationEmail,
   sendInvitationEmail
 } from '../lib/supabase/invitationService.js'
+import { manageAccount as manageAccountRemote } from '../lib/supabase/accountService.js'
 import { createRepositories } from '../lib/supabase/repositories.js'
 
 const AppContext = createContext(null)
@@ -71,6 +73,7 @@ export function AppProvider({ children }) {
   const [route, setRoute] = useState(parseHash)
   const [toasts, setToasts] = useState([])
   const [ready, setReady] = useState(false)
+  const [institutionLoadError, setInstitutionLoadError] = useState(null)
   const toastId = useRef(0)
   const refreshRef = useRef(null)
 
@@ -79,17 +82,34 @@ export function AppProvider({ children }) {
       setDb(null)
       setUser(null)
       setBackend({ ...verifyConfig(), mode: 'configuration_error', labelKey: 'settings.backendError', error: 'supabase_configuration_required' })
+      setInstitutionLoadError('supabase_configuration_required')
       return null
     }
     if (isSupabaseMode()) {
-      const snapshot = await loadSnapshot()
-      setDb(snapshot.db)
-      setUser(snapshot.user)
-      setBackend(snapshot.status)
-      return snapshot.db
+      try {
+        const snapshot = await loadSnapshot()
+        setDb(snapshot.db)
+        setUser(snapshot.user)
+        setBackend(snapshot.status)
+        setInstitutionLoadError(null)
+        return snapshot.db
+      } catch (error) {
+        console.error('Supabase snapshot refresh failed:', error)
+        setInstitutionLoadError(error?.code || error?.message || 'snapshot_load_failed')
+        setBackend(current => ({
+          ...verifyConfig(),
+          ...current,
+          connected: false,
+          mode: 'supabase_error',
+          labelKey: 'settings.backendError',
+          error: error?.message || String(error)
+        }))
+        return null
+      }
     }
     const fresh = loadDB()
     if (fresh) setDb(fresh)
+    setInstitutionLoadError(null)
     return fresh
   }, [])
   refreshRef.current = refresh
@@ -102,6 +122,7 @@ export function AppProvider({ children }) {
           setDb(null)
           setUser(null)
           setBackend({ ...verifyConfig(), mode: 'configuration_error', labelKey: 'settings.backendError', error: 'supabase_configuration_required' })
+          setInstitutionLoadError('supabase_configuration_required')
         } else if (isSupabaseMode()) {
           let snapshot = await loadSnapshot()
           if (cancelled) return
@@ -122,6 +143,7 @@ export function AppProvider({ children }) {
           setDb(snapshot.db)
           setUser(snapshot.user)
           setBackend(snapshot.status)
+          setInstitutionLoadError(null)
         } else {
           const seeded = await ensureSeeded()
           if (cancelled) return
@@ -135,10 +157,12 @@ export function AppProvider({ children }) {
             /* ignore malformed local UI session */
           }
           setBackend(verifyConfig())
+          setInstitutionLoadError(null)
         }
       } catch (error) {
         console.error('Application bootstrap failed:', error)
         if (!cancelled) {
+          setInstitutionLoadError(error?.code || error?.message || 'bootstrap_failed')
           setBackend({
             ...verifyConfig(),
             connected: false,
@@ -423,14 +447,36 @@ export function AppProvider({ children }) {
     })
   }, [mutate, refresh])
 
+  const manageAccount = useCallback(async (userId, action, reason = '') => {
+    if (!isSupabaseMode()) return { ok: false, error: 'remote_required' }
+    try {
+      const result = await manageAccountRemote({ userId, action, reason })
+      await refresh()
+      return { ok: true, ...result }
+    } catch (error) {
+      return remoteError(error, 'account_action_failed')
+    }
+  }, [refresh])
+
   const institutionId = user ? institutionIdFor(user, institutionOverride) : null
   const institution = db && institutionId ? db.institutions.find(i => i.id === institutionId) : null
   const defaultYear = db && institutionId ? activeTrainingYear(db, institutionId) : null
   const effectiveYearId = selectedYearId || defaultYear?.id || null
-  const visibleInstitutions = useMemo(
-    () => (db ? visibleInstitutionIds(user).map(id => db.institutions.find(i => i.id === id)).filter(Boolean) : []),
-    [db, user]
-  )
+  const visibleInstitutions = useMemo(() => {
+    if (!db) return []
+    if (isPlatformOwner(user)) return db.institutions || []
+    return visibleInstitutionIds(user)
+      .map(id => db.institutions.find(i => i.id === id))
+      .filter(Boolean)
+  }, [db, user])
+
+  useEffect(() => {
+    if (!db || !isPlatformOwner(user)) return
+    const known = (db.institutions || []).map(item => item.id).filter(Boolean)
+    const current = Array.isArray(user.knownInstitutionIds) ? user.knownInstitutionIds : []
+    const same = known.length === current.length && known.every(id => current.includes(id))
+    if (!same) setUser(currentUser => (currentUser ? { ...currentUser, knownInstitutionIds: known } : currentUser))
+  }, [db, user])
 
   const value = useMemo(() => ({
     ready,
@@ -438,7 +484,9 @@ export function AppProvider({ children }) {
     user,
     membershipStatus: user?.membershipStatus || null,
     isPendingMember: Boolean(user && user.membershipStatus === 'pending'),
-    isRejectedMember: Boolean(user && user.membershipStatus === 'rejected'),
+    isRejectedMember: Boolean(user && user.membershipStatus === 'rejected' && !['suspended', 'deleted'].includes(user.accountStatus)),
+    isSuspendedAccount: Boolean(user && user.accountStatus === 'suspended'),
+    isDeletedAccount: Boolean(user && user.accountStatus === 'deleted'),
     lang,
     dir: dirFor(lang),
     t,
@@ -453,6 +501,7 @@ export function AppProvider({ children }) {
     institutionOverride,
     setInstitutionOverride,
     visibleInstitutions,
+    institutionLoadError,
     selectedYearId: effectiveYearId,
     setSelectedYearId,
     canAccessInstitution: id => canAccessInstitution(user, id, institutionOverride),
@@ -461,6 +510,7 @@ export function AppProvider({ children }) {
     refresh,
     sendInvitation,
     manageInvitation,
+    manageAccount,
     toast,
     toasts,
     dismissToast,
@@ -470,8 +520,8 @@ export function AppProvider({ children }) {
     supabaseClient: isSupabaseMode() ? getSupabase() : null
   }), [
     ready, db, user, lang, t, setLang, login, acceptInvitation, logout, navigate, route,
-    institutionId, institution, institutionOverride, visibleInstitutions,
-    effectiveYearId, mutate, createInstitution, refresh, sendInvitation, manageInvitation,
+    institutionId, institution, institutionOverride, visibleInstitutions, institutionLoadError,
+    effectiveYearId, mutate, createInstitution, refresh, sendInvitation, manageInvitation, manageAccount,
     toast, toasts, dismissToast, backend
   ])
 
