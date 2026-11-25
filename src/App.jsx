@@ -158,7 +158,7 @@ export default function App() {
 
   return (
     <div className={`app-shell ${menuOpen ? 'menu-open' : ''}`}>
-      <aside className="sidebar">
+      <aside className="sidebar" id="app-sidebar">
         <div className="sidebar-brand">
           <span className="brand-mark small"><Activity size={20} /></span>
           <div>
@@ -204,7 +204,7 @@ export default function App() {
 
       <div className="main-shell">
         <header className="topbar">
-          <button className="icon-btn menu-btn" onClick={() => setMenuOpen(true)} aria-label="menu"><Menu size={20} /></button>
+          <button className="icon-btn menu-btn" onClick={() => setMenuOpen(true)} aria-label="menu" aria-expanded={menuOpen} aria-controls="app-sidebar"><Menu size={20} /></button>
           <div className="topbar-title">
             <span>{t(`nav.${safePage === 'student' ? 'students' : safePage}`)}</span>
           </div>

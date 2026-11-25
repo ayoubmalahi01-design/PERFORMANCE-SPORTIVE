@@ -321,8 +321,16 @@ function mapUser({ authUser, profile, context, memberships, accessRows, institut
     .filter(item => item.createdBy === authUser.id)
     .map(item => item.id)
     .filter(Boolean)
-  const institutionAccess = Array.from(new Set([...explicitAccess, ...createdAccess]))
+  // my_context() is the database-authoritative list produced by
+  // accessible_institution_ids(). Include it directly so supervisor access
+  // does not depend solely on the optional explicit-access table or on the
+  // institutions SELECT response being the only source of creator access.
   const contextInstitutions = Array.isArray(context?.institution_ids) ? context.institution_ids : []
+  const institutionAccess = Array.from(new Set([
+    ...explicitAccess,
+    ...createdAccess,
+    ...contextInstitutions
+  ].filter(Boolean)))
   const institutionId = membership?.institution_id || institutionAccess[0] || contextInstitutions[0] || null
   return {
     id: authUser.id,
@@ -557,10 +565,13 @@ export async function persistMutations(draft, previous) {
 
   const plans = []
   const unsupportedDeletes = []
+  const rpcManagedDeletes = new Set(['trainingYears', 'programs'])
   for (const config of TABLES) {
     if (!config.writable) continue
     const pair = changedPairs(draft[config.domain] || [], previous?.[config.domain] || [])
-    if (pair.removed.length && !config.deletable) unsupportedDeletes.push(config.domain)
+    if (pair.removed.length && !config.deletable && !rpcManagedDeletes.has(config.domain)) {
+      unsupportedDeletes.push(config.domain)
+    }
     plans.push({ config, ...pair })
   }
   if (unsupportedDeletes.length) {
@@ -571,8 +582,44 @@ export async function persistMutations(draft, previous) {
   }
 
   for (const { config, changed, removed } of plans) {
-    if (removed.length) await repos.deleteRows(config.table, removed)
+    if (config.domain === 'trainingYears') {
+      // These lifecycle operations must use their audited, permission-checked
+      // RPCs; direct client upserts/deletes would bypass database attribution.
+      const deletionRequests = changed.filter(({ row, previous: before }) =>
+        row.deletionPending && !before?.deletionPending
+      )
+      for (const { row } of deletionRequests) await repos.requestYearDeletion(row.id)
+      const ordinaryChanges = changed.filter(({ row, previous: before }) =>
+        !(row.deletionPending && !before?.deletionPending)
+      )
+      for (const id of removed) await repos.permanentlyDeleteYear(id, 'PERMANENT_DELETE')
+      if (ordinaryChanges.length) {
+        await repos.upsertRows(config.table, ordinaryChanges.map(({ row, previous: before }) =>
+          toRemote(config, row, before ? toRemote(config, before) : null)
+        ))
+      }
+      continue
+    }
+    if (config.domain === 'programs' && removed.length) {
+      for (const id of removed) await repos.permanentlyDeleteProgram(id, 'PERMANENT_DELETE')
+    } else if (removed.length) {
+      await repos.deleteRows(config.table, removed)
+    }
     if (!changed.length) continue
+
+    if (config.domain === 'rehabHandled') {
+      const additions = changed.filter(({ previous: before }) => !before)
+      for (const { row } of additions) {
+        await repos.markRehabHandled(row.studentId, row.triggeredAt)
+      }
+      const updates = changed.filter(({ previous: before }) => before)
+      if (updates.length) {
+        await repos.upsertRows(config.table, updates.map(({ row, previous: before }) =>
+          toRemote(config, row, before ? toRemote(config, before) : null)
+        ))
+      }
+      continue
+    }
 
     if (config.domain === 'institutions') {
       // Direct institution insertion is disabled. Creation must use the atomic

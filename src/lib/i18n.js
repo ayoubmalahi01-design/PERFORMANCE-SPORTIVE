@@ -199,6 +199,8 @@ const ROWS = [
   ['attendance.student', 'التلميذ', 'Élève', 'Student'],
   ['attendance.consecutiveAbsences', 'غيابات متتالية', 'Absences consécutives', 'Consecutive absences'],
   ['attendance.rehabTriggered', 'إعادة التأهيل — تم التفعيل', 'إعادة التأهيل — تم التفعيل', 'إعادة التأهيل — تم التفعيل'],
+  ['attendance.markHandled', 'تمت المتابعة', 'Marquer comme pris en charge', 'Mark as handled'],
+  ['attendance.handledSaved', 'تم تسجيل متابعة حالة إعادة التأهيل.', 'Le suivi de réhabilitation a été enregistré.', 'Rehabilitation follow-up was recorded.'],
   ['attendance.handled', 'تمت المعالجة', 'Traité', 'Handled'],
   ['attendance.absenceOrdinary', 'غياب عادي', 'Absence ordinaire', 'Ordinary absence'],
   ['attendance.absencePermission', 'رخصة', 'Permission', 'Permission'],

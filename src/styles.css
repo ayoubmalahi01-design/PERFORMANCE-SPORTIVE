@@ -451,6 +451,7 @@ code, .mono { font-family: "Cascadia Mono", Consolas, monospace; font-size: 0.86
 .banner strong { display: block; }
 .banner p { font-size: 0.82rem; margin-top: 2px; }
 .chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.rehab-chip { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 
 /* Tabs ------------------------------------------------------------------- */
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); overflow-x: auto; }
@@ -551,6 +552,30 @@ code, .mono { font-family: "Cascadia Mono", Consolas, monospace; font-size: 0.86
 .toast-error { background: #8c2b2b; }
 .toast-info { background: #2f5f8a; }
 .toast .icon-btn { color: inherit; margin-inline-start: auto; width: 24px; height: 24px; }
+
+/* Desktop density: keep the same visual system while reducing oversized
+   spacing and type on wide screens. Tablet and phone rules below remain in
+   control at <=1024px, so the mobile layout is not scaled down. */
+@media (min-width: 1025px) {
+  /* rem units are based on the html root, not body. Scaling body alone left
+     nearly every rem-sized heading, control and card at the 16px default. */
+  html { font-size: 14px; }
+  body { font-size: 14px; }
+  :root { --sidebar: 232px; }
+  .sidebar-brand { padding: 16px 16px 12px; gap: 10px; }
+  .sidebar-nav { padding: 12px 9px; }
+  .nav-group { margin-bottom: 13px; }
+  .nav-item { padding: 8px 10px; gap: 9px; font-size: 0.86rem; }
+  .content { padding: 16px; }
+  .topbar { padding: 9px 18px; }
+  .topbar-actions { gap: 10px; }
+  .page { gap: 13px; }
+  .stats-grid { gap: 9px; }
+  .stat { padding: 12px 14px; }
+  .card-head { padding: 12px 15px; }
+  .card-body { padding: 14px 15px; }
+  .app-footer { padding: 12px 18px; }
+}
 
 /* Responsive ------------------------------------------------------------- */
 @media (max-width: 1024px) {

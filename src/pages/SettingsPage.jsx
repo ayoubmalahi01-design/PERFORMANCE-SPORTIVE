@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import {
   Building2, Database, Globe2, Plus, RotateCcw, ShieldCheck, UserPlus, Users
 } from 'lucide-react'
@@ -58,6 +58,21 @@ export default function SettingsPage() {
   const [inviteError, setInviteError] = useState('')
   const [inviteToken, setInviteToken] = useState('')
 
+  // A platform supervisor may see several institutions. Keep the selected
+  // institution valid as the database snapshot changes (including after a
+  // newly-created institution is loaded).
+  useEffect(() => {
+    if (user.role !== 'supervisor') return
+    const availableIds = new Set(visibleInstitutions.map(item => item.id))
+    setInviteForm(current => {
+      if (current.institutionId && availableIds.has(current.institutionId)) return current
+      const preferredId = institutionId && availableIds.has(institutionId)
+        ? institutionId
+        : (visibleInstitutions[0]?.id || '')
+      return { ...current, institutionId: preferredId }
+    })
+  }, [user.role, institutionId, visibleInstitutions])
+
   const sections = (db.sections || []).filter(s => s.institutionId === institutionId)
   const users = usersForInstitution(db, institutionId)
   const supervisors = (db.users || []).filter(item => item.role === 'supervisor')
@@ -95,6 +110,9 @@ export default function SettingsPage() {
         return
       }
       setInstitutionForm({ code: '', nameAr: '', nameFr: '', nameEn: '' })
+      if (user.role === 'supervisor' && result.institution?.id) {
+        setInviteForm(current => ({ ...current, institutionId: result.institution.id }))
+      }
       toast(t('settings.institutionCreated'))
     } finally {
       setInstitutionBusy(false)
@@ -129,7 +147,7 @@ export default function SettingsPage() {
       return
     }
     setInviteToken(result.token || '')
-    setInviteForm({ name: '', email: '', role: 'coach', institutionId: institutionId || '' })
+    setInviteForm(current => ({ ...current, name: '', email: '' }))
     toast(t(result.emailSent ? 'invitations.emailDelivered' : 'invitations.sent'))
   }
 
@@ -463,8 +481,10 @@ export default function SettingsPage() {
               <Field label={t('invitations.institution')} required>
                 <Select value={inviteForm.institutionId} onChange={e => setInviteForm({ ...inviteForm, institutionId: e.target.value })} required>
                   <option value="">{t('common.select')}</option>
-                  {(db.institutions || []).map(item => (
-                    <option key={item.id} value={item.id}>{institutionName(item, lang)}</option>
+                  {visibleInstitutions.map(item => (
+                    <option key={item.id} value={item.id}>
+                      {institutionName(item, lang)}{item.code ? ` · ${item.code}` : ''}
+                    </option>
                   ))}
                 </Select>
               </Field>

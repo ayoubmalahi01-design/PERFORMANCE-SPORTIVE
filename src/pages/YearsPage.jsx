@@ -185,21 +185,21 @@ export default function YearsPage() {
                             <Button size="sm" variant="ghost" icon={Archive} onClick={() => run((draft, actor) => archiveTrainingYear(draft, actor, year.id), 'common.saved')}>
                               {t('years.archive')}
                             </Button>
-                            {canRequestDeletion && !year.deletionPending ? (
+                            {canRequestDeletion && !year.deletionPending && (year.status !== 'active' || year.archived) ? (
                               <Button size="sm" variant="danger" icon={Lock} onClick={() => requestDeletion(year)}>
                                 {t('years.requestDeletion')}
                               </Button>
                             ) : null}
                           </div>
                         ) : null}
-                        {canPermanentlyDelete && year.archived ? (
+                        {canPermanentlyDelete && year.archived && year.deletionPending ? (
                           <div className="row-actions">
                             <Button size="sm" variant="danger" icon={Trash2} onClick={() => openPermanentDelete(year)}>
                               {t('years.permanentDelete')}
                             </Button>
                           </div>
                         ) : null}
-                        {!((editable && !year.archived) || (canPermanentlyDelete && year.archived)) ? <span className="muted">—</span> : null}
+                        {!((editable && !year.archived) || (canPermanentlyDelete && year.archived && year.deletionPending)) ? <span className="muted">—</span> : null}
                       </td>
                     </tr>
                   ))}
