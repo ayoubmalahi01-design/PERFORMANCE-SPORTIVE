@@ -40,7 +40,11 @@ const EXPECTED_RPC_COUNTS = {
   expire_invitations: 2,
   update_my_profile: 1,
   create_institution: 1,
-  supervisor_audit: 1
+  supervisor_audit: 1,
+  mark_rehab_handled: 1,
+  request_year_deletion: 1,
+  permanently_delete_year: 1,
+  permanently_delete_program: 1
 }
 
 function rpcCalls(source) {

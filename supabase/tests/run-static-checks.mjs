@@ -329,11 +329,11 @@ check('rpc: no app.<name> is passed as the function name',
   !/\.rpc\s*\(\s*['"]app\./.test(rpcText))
 check('rpc: every app function call selects the app schema', (() => {
   const calls = [...rpcText.matchAll(/\.rpc\s*\(\s*['"]([^'"]+)['"]/g)]
-  return calls.length === 21 && calls.every(call => {
+  return calls.length === 25 && calls.every(call => {
     const prefix = rpcText.slice(Math.max(0, call.index - 100), call.index)
     return /\.schema\(\s*['"]app['"]\s*\)\s*$/.test(prefix)
   })
-})(), 'expected 21 schema-scoped RPC call sites including atomic institution creation and supervisor audit')
+})(), 'expected 25 schema-scoped RPC call sites including atomic institution creation, supervisor audit, rehab follow-up and audited year/program deletion')
 check('rpc: .from() table access stays on the default public schema',
   !/\.schema\(\s*['"]app['"]\s*\)\s*\.from\s*\(/.test(rpcText) &&
   !/db\s*:\s*\{[^}]*schema\s*:/.test(rpcText))
