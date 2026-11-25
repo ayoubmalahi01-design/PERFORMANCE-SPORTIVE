@@ -1,11 +1,5 @@
 # Dependency and conflict report
 
-> **Historical report (2026-11-24).** It records the source reconciliation and
-> hosted state before migrations 0015–0016 and before the full local dependency
-> install/build. Current status is in `TEST_RESULTS.md` and
-> `FINAL_BUILD_STATUS.md`; hosted state is recorded in
-> `docs/PRODUCTION_SYNC_2026-11-25.md` and was not re-verified by this audit.
-
 Status: source reconciliation, read-only hosted inspection, and application of
 additive hosted migrations 0012–0014 on 2026-11-24. No application rows were
 inserted/deleted; no Auth setting, Storage bucket, Edge deployment or Cloudflare

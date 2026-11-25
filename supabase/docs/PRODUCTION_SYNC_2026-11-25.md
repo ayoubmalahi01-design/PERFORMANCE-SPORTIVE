@@ -1,10 +1,5 @@
 # Supabase / ZIP synchronisation report — 2026-11-25
 
-> **Historical hosted-sync record.** This describes changes reported as applied
-> to the hosted project before the local audit. The 2026-11-25 audit workspace
-> did not connect to Supabase and did not re-verify these statements. See
-> `SUPABASE_PENDING_CHANGES.md` for read-only checks that remain pending.
-
 ## Applied to hosted project
 
 Project ref: `dnauaplmyccplqxfjzur`

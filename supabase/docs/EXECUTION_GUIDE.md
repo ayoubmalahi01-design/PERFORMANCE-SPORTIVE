@@ -51,7 +51,7 @@ claimed to be performed by this file:
 
 1. Auth provider settings and email confirmation policy. The app uses Supabase Auth `inviteUserByEmail()` and does not configure an external SMTP provider.
 2. Dashboard project settings, API settings, network restrictions.
-3. Deployment of the four Edge Functions in `functions/`.
+3. Deployment of the three Edge Functions in `functions/`.
 4. DNS, Cloudflare, GitHub or any hosting/deploy action.
 5. Loading real historical data from the browser localStorage application.
 6. Live validation of RLS, Auth, Storage and triggers (see `VALIDATION.md`).
