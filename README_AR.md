@@ -18,7 +18,7 @@
 
 ## الأدوار الأربعة والوصول
 
-- `supervisor`: صلاحيات المنصة فقط، بلا وصول تلقائي لبيانات المؤسسة.
+- `platform_owner`: صاحب المنصة الوحيد عبر ayoubmalleh772@gmail.com، وله لوحة مستقلة وإدارة المنصة؛ الوصول إلى بيانات المؤسسة الخاصة يبقى صريحاً لكل مؤسسة.
 - `director`: إدارة المؤسسة والسنوات والبرامج وإلغاء الاختبارات.
 - `admin`: عمليات البيانات والإدخال الجماعي، وقراءة فقط للسنوات.
 - `coach`: قراءة فقط لبيانات المؤسسة، مع كتابة هوبر والحضور فقط.
@@ -26,10 +26,10 @@
 
 ## الدعوات والعضوية
 
-- المصفوفة: supervisor → director/admin/coach؛ director → admin/coach؛ admin → coach؛ coach لا يدعو أحداً.
+- المصفوفة: Platform Owner → director/admin/coach؛ director → admin/coach؛ admin → coach؛ coach لا يدعو أحداً.
 - رموز الدعوة تُخزَّن كتجزئة SHA-256، مع صلاحية 7 أيام وإعادة إرسال تُدوّر الرمز وإلغاء واستخدام لمرة واحدة. الإرسال عبر Supabase Auth بعد نشر الدالة الآمنة.
 - العضوية `pending` أو `active` أو `rejected`؛ المعلَّقة والمرفوضة بلا صلاحيات إطلاقاً (fail-closed).
-- الموافقة/الرفض من اختصاص `supervisor` وحده.
+- الموافقة/الرفض من اختصاص `Platform Owner` وحده.
 
 ## الخصوصية والنتائج والقياسات
 
@@ -45,3 +45,7 @@
 - تُستبعد من ZIP النهائي: `application/node_modules`، `application/.env`، `CLEANUP-QUARANTINE`، والكاش.
 
 راجع `README.md` و`../LOCAL_PREPARATION_ADDENDUM_2026-11-22.md` للتفاصيل.
+
+## صاحب المنصة
+
+تم إلغاء دور Supervisor من واجهة التطبيق وقائمة الأدوار والدعوات. الدور المعتمد هو `platform_owner` ومخصص حصرياً للحساب `ayoubmalleh772@gmail.com`. بقيت قيمة Supervisor في قاعدة البيانات كآلية توافق داخلية لدوال SQL وRLS القديمة فقط، ولا يمكن إسنادها لأي حساب. راجع `PLATFORM_OWNER_RELEASE_NOTES_2026-11-25.md` لترتيب migrations.
