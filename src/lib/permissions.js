@@ -138,7 +138,9 @@ export function canAccessInstitution(user, institutionId, override = null) {
   if (isInstitutionRole(user)) return user.institutionId === institutionId
   if (isPlatformOwner(user)) {
     const explicit = Array.isArray(user.institutionAccess) ? user.institutionAccess : []
-    return explicit.includes(institutionId) && (!override || override === institutionId)
+    const known = Array.isArray(user.knownInstitutionIds) ? user.knownInstitutionIds : []
+    const allowed = explicit.includes(institutionId) || known.includes(institutionId)
+    return allowed && (!override || override === institutionId)
   }
   return false
 }
@@ -165,7 +167,11 @@ export function visibleInstitutionIds(user) {
   if (!isMembershipActive(user)) return []
   const role = normalizeRole(user.role)
   if (isInstitutionRole(user)) return user.institutionId ? [user.institutionId] : []
-  if (role === 'platform_owner' && isPlatformOwner(user)) return Array.isArray(user.institutionAccess) ? [...user.institutionAccess] : []
+  if (role === 'platform_owner' && isPlatformOwner(user)) {
+    const explicit = Array.isArray(user.institutionAccess) ? user.institutionAccess : []
+    const known = Array.isArray(user.knownInstitutionIds) ? user.knownInstitutionIds : []
+    return Array.from(new Set([...explicit, ...known]))
+  }
   return []
 }
 

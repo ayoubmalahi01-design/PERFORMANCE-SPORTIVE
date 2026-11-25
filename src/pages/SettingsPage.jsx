@@ -39,7 +39,7 @@ export default function SettingsPage() {
     db, user, institutionId, institution, lang, setLang, t, mutate, refresh,
     createInstitution,
     toast, canDo, backendStatus, institutionOverride, setInstitutionOverride,
-    visibleInstitutions, sendInvitation, manageInvitation, manageAccount, supabaseClient
+    visibleInstitutions, institutionLoadError, sendInvitation, manageInvitation, manageAccount, supabaseClient
   } = useApp()
   const [sectionNameValue, setSectionNameValue] = useState('')
   const [institutionForm, setInstitutionForm] = useState({ code: '', nameAr: '', nameFr: '', nameEn: '' })
@@ -337,15 +337,22 @@ export default function SettingsPage() {
             </Field>
             {user.role === 'platform_owner' ? (
               <Field label={t('common.institution')} hint={t('settings.supervisorOnly')}>
-                <Select
-                  value={institutionOverride || ''}
-                  onChange={e => setInstitutionOverride(e.target.value || null)}
-                >
-                  <option value="">{t('common.none')}</option>
-                  {visibleInstitutions.map(item => (
-                    <option key={item.id} value={item.id}>{institutionName(item, lang)}</option>
-                  ))}
-                </Select>
+                {institutionLoadError ? (
+                  <div className="form-stack">
+                    <div className="form-error" role="alert">{t('errors.institutionsLoadFailed')}</div>
+                    <Button type="button" variant="ghost" size="sm" onClick={() => refresh()}>{t('common.retry')}</Button>
+                  </div>
+                ) : (
+                  <Select
+                    value={institutionOverride || ''}
+                    onChange={e => setInstitutionOverride(e.target.value || null)}
+                  >
+                    <option value="">{t('common.none')}</option>
+                    {visibleInstitutions.map(item => (
+                      <option key={item.id} value={item.id}>{institutionName(item, lang)}</option>
+                    ))}
+                  </Select>
+                )}
               </Field>
             ) : null}
             <Field label={t('settings.language')}>
@@ -546,14 +553,21 @@ export default function SettingsPage() {
             </Field>
             {user.role === 'platform_owner' ? (
               <Field label={t('invitations.institution')} required>
-                <Select value={inviteForm.institutionId} onChange={e => setInviteForm({ ...inviteForm, institutionId: e.target.value })} required>
-                  <option value="">{t('common.select')}</option>
-                  {visibleInstitutions.map(item => (
-                    <option key={item.id} value={item.id}>
-                      {institutionName(item, lang)}{item.code ? ` · ${item.code}` : ''}
-                    </option>
-                  ))}
-                </Select>
+                {institutionLoadError ? (
+                  <div className="form-stack">
+                    <div className="form-error" role="alert">{t('errors.institutionsLoadFailed')}</div>
+                    <Button type="button" variant="ghost" size="sm" onClick={() => refresh()}>{t('common.retry')}</Button>
+                  </div>
+                ) : (
+                  <Select value={inviteForm.institutionId} onChange={e => setInviteForm({ ...inviteForm, institutionId: e.target.value })} required>
+                    <option value="">{t('common.select')}</option>
+                    {visibleInstitutions.map(item => (
+                      <option key={item.id} value={item.id}>
+                        {institutionName(item, lang)}{item.code ? ` · ${item.code}` : ''}
+                      </option>
+                    ))}
+                  </Select>
+                )}
               </Field>
             ) : null}
             <div className="form-actions">
