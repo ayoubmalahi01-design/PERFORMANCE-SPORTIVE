@@ -19,3 +19,5 @@ Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY as build variables on Cloudflar
 5. SettingsPage.jsx + i18n.js: every invitation failure used to display "not allowed". Now the real reason is shown
    (forbidden / e-mail delivery failed / service not deployed / invalid data).
 6. styles.css: desktop scale starts at 821px (root font 14px, tighter paddings, auto-fit form grid).
+7. SettingsPage.jsx: institution creation errors now show the real code/message.
+8. src/lib/supabase/repositories.js: selectTable (and listResults/listAttendance) did not await the Supabase query, so every table read returned null -> empty institutions/users/students in the UI even though rows exist in Supabase. Fixed with await.
