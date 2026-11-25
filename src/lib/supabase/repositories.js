@@ -20,8 +20,10 @@ export function createRepositories(client) {
   requireClient(client)
 
   return {
-    selectTable(table, columns = '*') {
-      return unwrap(client.from(table).select(columns))
+    async selectTable(table, columns = '*') {
+      // The query builder only runs when awaited; without `await` every table
+      // read silently returned null and the app showed empty lists.
+      return unwrap(await client.from(table).select(columns)) || []
     },
     async upsertRows(table, rows) {
       if (!Array.isArray(rows) || rows.length === 0) return []
@@ -84,7 +86,7 @@ export function createRepositories(client) {
     async listResults(institutionId, trainingYearId = null) {
       let q = scoped(client, 'results', institutionId).order('result_date', { ascending: false })
       if (trainingYearId) q = q.eq('training_year_id', trainingYearId)
-      return unwrap(q)
+      return unwrap(await q)
     },
     async saveResult(row) {
       return unwrap(await client.from('results').upsert(row).select().single())
@@ -104,7 +106,7 @@ export function createRepositories(client) {
       if (trainingYearId) q = q.eq('training_year_id', trainingYearId)
       if (from) q = q.gte('attendance_date', from)
       if (to) q = q.lte('attendance_date', to)
-      return unwrap(q.order('attendance_date'))
+      return unwrap(await q.order('attendance_date'))
     },
     async saveAttendance(rows) {
       if (!Array.isArray(rows) || rows.length === 0) return []

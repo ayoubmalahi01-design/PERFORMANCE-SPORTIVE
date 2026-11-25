@@ -86,12 +86,12 @@ export default function SettingsPage() {
       const result = await createInstitution(institutionForm)
       if (!result.ok) {
         const code = String(result.error || '')
-        setInstitutionError(t(
-          code === 'forbidden' || code === '42501' ? 'errors.forbidden'
-            : (code === 'duplicate' || code === '23505') ? 'settings.duplicate'
-              : ['required', 'code', 'length', '22001', '22023', '23502'].includes(code) ? 'errors.requiredFields'
-                : 'errors.generic'
-        ))
+        const known = code === 'forbidden' || code === '42501' ? 'errors.forbidden'
+          : (code === 'duplicate' || code === '23505') ? 'settings.duplicate'
+            : ['required', 'code', 'length', '22001', '22023', '23502'].includes(code) ? 'errors.requiredFields'
+              : null
+        // Unknown failures now show their real code/message instead of a vague text.
+        setInstitutionError(known ? t(known) : `${t('errors.generic')} (${code}${result.message && result.message !== code ? ': ' + result.message : ''})`)
         return
       }
       setInstitutionForm({ code: '', nameAr: '', nameFr: '', nameEn: '' })
