@@ -34,7 +34,6 @@ import {
   canInviteRole,
   isInstitutionRole,
   isMembershipActive,
-  isPlatformOwner,
   isPlatformSupervisor,
   mutationInstitutionId,
   normalizeRole,
@@ -43,7 +42,7 @@ import {
 } from './permissions.js'
 
 export {
-  can, canAccessInstitution, canInviteRole, isMembershipActive, isPlatformOwner, normalizeRole,
+  can, canAccessInstitution, canInviteRole, isMembershipActive, normalizeRole,
   visibleInstitutionIds, PERMISSIONS, ROLE_KEYS
 } from './permissions.js'
 
@@ -2917,15 +2916,7 @@ export async function createUser(db, actor, data) {
 }
 
 export function usersForInstitution(db, institutionId) {
-  if (!institutionId) return []
-  return (db.users || []).filter(u => {
-    if (u.institutionId === institutionId) return true
-    // Include institution-role users explicitly granted access to this
-    // institution in snapshot data, but never treat the Platform Owner as an
-    // institution member.
-    if (normalizeRole(u.role) === 'platform_owner') return false
-    return Array.isArray(u.institutionAccess) && u.institutionAccess.includes(institutionId)
-  })
+  return (db.users || []).filter(u => u.institutionId === institutionId)
 }
 
 const INSTITUTION_LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp']

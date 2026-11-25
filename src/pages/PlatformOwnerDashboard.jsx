@@ -7,7 +7,12 @@ import { Badge, Button, Card, Empty, PageHeader, Stat } from '../components/ui.j
 /** Platform-wide metadata dashboard. It intentionally never reads student,
  * attendance, result, conversation, or private coach-notebook records. */
 export default function PlatformOwnerDashboard() {
-  const { db, user, lang, t, navigate, setInstitutionOverride, institutionLoadError, refresh } = useApp()
+  const { db, user, lang, t, navigate, setInstitutionOverride, refresh, toast } = useApp()
+  const [retrying, setRetrying] = React.useState(false)
+  const retryLoad = async () => {
+    setRetrying(true)
+    try { await refresh() } catch (error) { toast?.(error?.message || t('platform.loadFailed'), 'error') } finally { setRetrying(false) }
+  }
   const summary = useMemo(() => {
     const institutions = db?.institutions || []
     const users = db?.users || []
@@ -34,12 +39,13 @@ export default function PlatformOwnerDashboard() {
       </div>
       <div className="grid-2">
         <Card title={t('platform.institutionList')} subtitle={t('platform.institutions')}>
-          {institutionLoadError ? (
-            <div className="form-stack">
-              <div className="form-error" role="alert">{t('errors.institutionsLoadFailed')}</div>
-              <Button size="sm" variant="ghost" onClick={() => refresh()}>{t('common.retry')}</Button>
+          {summary.institutions.length === 0 ? (
+            <div>
+              <Empty text={t('platform.noInstitutions')} icon={Building2} />
+              <p className="muted" role="alert">{t('platform.noInstitutionsHint')}</p>
+              <Button size="sm" onClick={retryLoad} disabled={retrying}>{t('platform.retry')}</Button>
             </div>
-          ) : summary.institutions.length === 0 ? <Empty text={t('platform.noInstitutions')} icon={Building2} /> : (
+          ) : (
             <ul className="list">
               {summary.institutions.map(item => (
                 <li key={item.id} className="list-row">

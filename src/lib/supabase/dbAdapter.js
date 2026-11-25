@@ -328,19 +328,10 @@ function mapUser({ authUser, profile, context, memberships, accessRows, institut
   // does not depend solely on the optional explicit-access table or on the
   // institutions SELECT response being the only source of creator access.
   const contextInstitutions = Array.isArray(context?.institution_ids) ? context.institution_ids : []
-  const platformOwner = role === 'platform_owner'
-    && email === 'ayoubmalleh772@gmail.com'
-    && authUser.id === 'beb2a281-9927-4de3-a791-5d734efe84c4'
-  // Platform Owner: institutions returned by the RLS-filtered snapshot are
-  // within management scope. Including them keeps the selector/manage flows
-  // working even when legacy rows lack created_by/explicit access metadata;
-  // database RLS/RPCs remain the authoritative write gate.
-  const snapshotInstitutions = platformOwner ? (institutions || []).map(item => item.id).filter(Boolean) : []
   const institutionAccess = Array.from(new Set([
     ...explicitAccess,
     ...createdAccess,
-    ...contextInstitutions,
-    ...snapshotInstitutions
+    ...contextInstitutions
   ].filter(Boolean)))
   const institutionId = membership?.institution_id || institutionAccess[0] || contextInstitutions[0] || null
   return {
@@ -353,7 +344,7 @@ function mapUser({ authUser, profile, context, memberships, accessRows, institut
     accountStatus: profile?.account_status || 'active',
     membershipStatus: profile?.account_status === 'suspended' || profile?.account_status === 'deleted'
       ? 'rejected'
-      : (role === 'platform_owner' ? (context?.active === false ? 'pending' : 'active') : (membership?.status || (context?.active ? 'active' : 'pending'))),
+      : (role === 'platform_owner' ? 'active' : (membership?.status || (context?.active ? 'active' : 'pending'))),
     suspendedAt: profile?.suspended_at || null,
     deletedAt: profile?.deleted_at || null,
     membershipId: membership?.id || null,
