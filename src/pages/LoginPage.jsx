@@ -33,14 +33,7 @@ export default function LoginPage() {
     setBusy(true)
     const result = await login(email, password)
     setBusy(false)
-    if (!result.ok) {
-      const code = String(result.error || '')
-      // Only real credential failures say "invalid"; anything else shows its real cause.
-      const credentialCodes = ['', 'invalid_credentials', 'invalid_grant', 'auth_failed']
-      setError(credentialCodes.includes(code) && !/permission|schema|relation|does not exist/i.test(result.message || '')
-        ? t('auth.invalid')
-        : `${t('errors.generic')} (${code}${result.message && result.message !== code ? ': ' + result.message : ''})`)
-    }
+    if (!result.ok) setError(t('auth.invalid'))
   }
 
   const submitInvitation = async event => {
@@ -69,7 +62,7 @@ export default function LoginPage() {
     setError('')
   }
 
-  const users = (db?.users || []).filter(u => u.role !== 'supervisor' && u.membershipStatus === 'active')
+  const users = (db?.users || []).filter(u => u.role !== 'platform_owner' && u.membershipStatus === 'active')
 
   return (
     <div className="login-shell">

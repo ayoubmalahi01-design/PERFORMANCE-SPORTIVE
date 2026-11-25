@@ -19,7 +19,7 @@ export default function AuditPage() {
   const [platformEntries, setPlatformEntries] = useState([])
   const [platformLoading, setPlatformLoading] = useState(false)
 
-  const isPlatformScope = Boolean(user) && user.role === 'supervisor' && canDo('platform.audit.read')
+  const isPlatformScope = Boolean(user) && user.role === 'platform_owner' && canDo('platform.audit.read')
   useEffect(() => {
     if (!isPlatformScope) {
       setPlatformEntries([])

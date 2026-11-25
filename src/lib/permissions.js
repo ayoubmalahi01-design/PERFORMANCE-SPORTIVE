@@ -1,7 +1,7 @@
 // Single source of truth for the PERFORMANCE SPORTIVE permission model.
 //
 // Official roles (2026-11-22):
-//   supervisor  - platform-level administration. It has NO automatic access to
+//   platform_owner - the single platform owner. It has NO automatic access to
 //                 institutional records, private coach notebooks or
 //                 conversations. Explicit institution access and an active
 //                 institution scope are always required.
@@ -12,15 +12,20 @@
 //                 plus the two institutional write exceptions: Hooper and
 //                 attendance/absence reasons.
 //
-// Legacy `manager` accounts are normalized to `director` by the data layer.
-// The old role value is retained only as historical metadata and is never
-// exposed as a selectable role.
+// Legacy `manager` accounts normalize to `director`. The old SQL `supervisor`
+// enum remains an internal compatibility sentinel only; it is not a public role.
+// Only the fixed Platform Owner identity can receive platform permissions.
 
-export const ROLE_KEYS = Object.freeze(['supervisor', 'director', 'admin', 'coach'])
+export const PLATFORM_OWNER_EMAIL = 'ayoubmalleh772@gmail.com'
+export const PLATFORM_OWNER_USER_ID = 'beb2a281-9927-4de3-a791-5d734efe84c4'
+export const ROLE_KEYS = Object.freeze(['platform_owner', 'director', 'admin', 'coach'])
 
 /** Normalize any legacy role value without losing the original for audit. */
 export function normalizeRole(role) {
-  return role === 'manager' ? 'director' : role
+  if (role === 'manager') return 'director'
+  // Legacy database rows are converted by migration 0014; this fallback keeps
+  // pre-migration snapshots readable while authorization remains email-bound.
+  return role === 'supervisor' ? 'platform_owner' : role
 }
 
 const INSTITUTIONAL_DATA_ACTIONS = [
@@ -61,7 +66,7 @@ const ADMIN_PERMISSIONS = [
 ]
 
 export const PERMISSIONS = Object.freeze({
-  supervisor: Object.freeze([
+  platform_owner: Object.freeze([
     'platform.institutions.write',
     'platform.users.write',
     'platform.invitations.write',
@@ -86,7 +91,7 @@ export const PERMISSIONS = Object.freeze({
 export const LEGACY_BLOCKED_ACTIONS = Object.freeze({})
 
 export const ROLE_LABEL_KEYS = Object.freeze({
-  supervisor: 'role.supervisor',
+  platform_owner: 'role.platform_owner',
   director: 'role.director',
   admin: 'role.admin',
   coach: 'role.coach'
@@ -102,6 +107,7 @@ export function isMembershipActive(user) {
 export function can(user, action) {
   if (!isMembershipActive(user)) return false
   const role = normalizeRole(user.role)
+  if (role === 'platform_owner' && !isPlatformOwner(user)) return false
   const list = PERMISSIONS[role] || []
   return list.includes(action)
 }
@@ -111,19 +117,26 @@ export function isInstitutionRole(user) {
   return ['director', 'admin', 'coach'].includes(normalizeRole(user.role))
 }
 
-export function isPlatformSupervisor(user) {
-  return Boolean(user) && normalizeRole(user.role) === 'supervisor'
+export function isPlatformOwner(user) {
+  return Boolean(user)
+    && normalizeRole(user.role) === 'platform_owner'
+    && String(user.email || '').trim().toLowerCase() === PLATFORM_OWNER_EMAIL
+    && String(user.id || '') === PLATFORM_OWNER_USER_ID
 }
+
+// Compatibility export for domain modules that still use the historical
+// helper name. No user-facing Supervisor role remains.
+export const isPlatformSupervisor = isPlatformOwner
 
 /**
  * Return true only when `user` is explicitly authorised for `institutionId`.
- * A platform supervisor receives no implicit institutional access.
+ * The platform owner receives no implicit access to private institutional records.
  */
 export function canAccessInstitution(user, institutionId, override = null) {
   if (!isMembershipActive(user) || !institutionId) return false
   const role = normalizeRole(user.role)
   if (isInstitutionRole(user)) return user.institutionId === institutionId
-  if (isPlatformSupervisor(user) || role === 'supervisor') {
+  if (isPlatformOwner(user)) {
     const explicit = Array.isArray(user.institutionAccess) ? user.institutionAccess : []
     return explicit.includes(institutionId) && (!override || override === institutionId)
   }
@@ -141,7 +154,7 @@ export function mutationInstitutionId(user, requestedId = null, override = null)
     if (requestedId && requestedId !== user.institutionId) return null
     return user.institutionId
   }
-  if (role === 'supervisor') {
+  if (role === 'platform_owner' && isPlatformOwner(user)) {
     const target = override || requestedId
     return canAccessInstitution(user, target, override) ? target : null
   }
@@ -152,7 +165,7 @@ export function visibleInstitutionIds(user) {
   if (!isMembershipActive(user)) return []
   const role = normalizeRole(user.role)
   if (isInstitutionRole(user)) return user.institutionId ? [user.institutionId] : []
-  if (role === 'supervisor') return Array.isArray(user.institutionAccess) ? [...user.institutionAccess] : []
+  if (role === 'platform_owner' && isPlatformOwner(user)) return Array.isArray(user.institutionAccess) ? [...user.institutionAccess] : []
   return []
 }
 
@@ -169,7 +182,7 @@ export function canInviteRole(user, targetRole, institutionId = null) {
   const role = normalizeRole(user.role)
   const invitedRole = normalizeRole(targetRole)
   if (!ROLE_KEYS.includes(invitedRole)) return false
-  if (role === 'supervisor') {
+  if (role === 'platform_owner' && isPlatformOwner(user)) {
     return ['director', 'admin', 'coach'].includes(invitedRole)
   }
   if (role === 'director') {

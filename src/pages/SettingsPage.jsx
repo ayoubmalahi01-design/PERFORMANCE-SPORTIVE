@@ -49,34 +49,44 @@ export default function SettingsPage() {
   const [logoPreview, setLogoPreview] = useState(null)
   const [logoError, setLogoError] = useState('')
   const [logoBusy, setLogoBusy] = useState(false)
-  const [accessUserId, setAccessUserId] = useState('')
-  const [accessInstitutionIds, setAccessInstitutionIds] = useState([])
+  const [accessUserId, setAccessUserId] = useState(user.id)
+  const [accessInstitutionIds, setAccessInstitutionIds] = useState(user.institutionAccess || [])
   const [accessError, setAccessError] = useState('')
   const [inviteForm, setInviteForm] = useState({
     name: '', email: '', role: 'coach', institutionId: institutionId || ''
   })
   const [inviteError, setInviteError] = useState('')
-  // Keep the selected institution valid: pick the first authorised one when the
-  // list loads, and drop a selection that is no longer visible.
-  const availableIds = new Set((visibleInstitutions || []).map(item => item.id))
-  useEffect(() => {
-    if (user.role !== 'supervisor') return
-    setInviteForm(current => (availableIds.has(current.institutionId)
-      ? current
-      : { ...current, institutionId: (visibleInstitutions || [])[0]?.id || '' }))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visibleInstitutions, user.role])
   const [inviteToken, setInviteToken] = useState('')
+
+  // The Platform Owner may have explicitly granted access to several institutions. Keep the selected
+  // institution valid as the database snapshot changes (including after a
+  // newly-created institution is loaded).
+  useEffect(() => {
+    setAccessUserId(user.id)
+    setAccessInstitutionIds(user.institutionAccess || [])
+  }, [user.id, user.institutionAccess])
+
+  useEffect(() => {
+    if (user.role !== 'platform_owner') return
+    const availableIds = new Set(visibleInstitutions.map(item => item.id))
+    setInviteForm(current => {
+      if (current.institutionId && availableIds.has(current.institutionId)) return current
+      const preferredId = institutionId && availableIds.has(institutionId)
+        ? institutionId
+        : (visibleInstitutions[0]?.id || '')
+      return { ...current, institutionId: preferredId }
+    })
+  }, [user.role, institutionId, visibleInstitutions])
 
   const sections = (db.sections || []).filter(s => s.institutionId === institutionId)
   const users = usersForInstitution(db, institutionId)
-  const supervisors = (db.users || []).filter(item => item.role === 'supervisor')
+  const platformOwners = (db.users || []).filter(item => item.role === 'platform_owner')
   const invitations = invitationsForActor(db, user)
   const pendingMembers = pendingMembersForActor(db, user)
   const invitableRoles = ['director', 'admin', 'coach'].filter(role => canInviteRole(user, role, inviteForm.institutionId || institutionId))
   const canInvite = invitableRoles.length > 0
   const canWriteLogo = Boolean(institutionId) && (canDo('institutions.write') || canDo('platform.institutions.write'))
-  const canManageAccess = user.role === 'supervisor' && canDo('platform.users.write')
+  const canManageAccess = user.role === 'platform_owner' && canDo('platform.users.write')
   const backend = backendStatus || {}
   const isRemote = Boolean(supabaseClient)
   const statusLabelKey = backend.labelKey
@@ -96,16 +106,18 @@ export default function SettingsPage() {
       const result = await createInstitution(institutionForm)
       if (!result.ok) {
         const code = String(result.error || '')
-        const known = code === 'forbidden' || code === '42501' ? 'errors.forbidden'
-          : (code === 'duplicate' || code === '23505') ? 'settings.duplicate'
-            : ['required', 'code', 'length', '22001', '22023', '23502'].includes(code) ? 'errors.requiredFields'
-              : null
-        // Unknown failures now show their real code/message instead of a vague text.
-        setInstitutionError(known ? t(known) : `${t('errors.generic')} (${code}${result.message && result.message !== code ? ': ' + result.message : ''})`)
+        setInstitutionError(t(
+          code === 'forbidden' || code === '42501' ? 'errors.forbidden'
+            : (code === 'duplicate' || code === '23505') ? 'settings.duplicate'
+              : ['required', 'code', 'length', '22001', '22023', '23502'].includes(code) ? 'errors.requiredFields'
+                : 'errors.generic'
+        ))
         return
       }
       setInstitutionForm({ code: '', nameAr: '', nameFr: '', nameEn: '' })
-      if (result.institution?.id) setInviteForm(current => ({ ...current, institutionId: result.institution.id }))
+      if (user.role === 'platform_owner' && result.institution?.id) {
+        setInviteForm(current => ({ ...current, institutionId: result.institution.id }))
+      }
       toast(t('settings.institutionCreated'))
     } finally {
       setInstitutionBusy(false)
@@ -123,22 +135,6 @@ export default function SettingsPage() {
     }
   }
 
-  // Show the real reason instead of always claiming "not allowed".
-  const inviteErrorText = result => {
-    const code = String(result.error || '')
-    const text = String(result.message || '')
-    if (code === 'duplicate_account' || code === 'duplicate_invitation') return t('settings.duplicate')
-    if (code === 'email' || code === 'invalid_email') return t('invitations.emailRequired')
-    if (code === 'forbidden') return t('errors.forbidden')
-    if (code === 'email_delivery_failed') return t('invitations.deliveryFailed')
-    if (['name_required', 'invalid_role', 'invalid_institution'].includes(code)) return t('invitations.invalidInput')
-    if (code === 'invite_failed' || code === 'backend_unavailable' || code === 'functions_url_missing'
-      || /^edge_function_(404|5\d\d)$/.test(code) || code.startsWith('missing_server_config')
-      || /failed to fetch|networkerror/i.test(text)) return t('invitations.serviceUnavailable')
-    if (/already|duplicate|live invitation/i.test(text)) return t('settings.duplicate')
-    return `${t('errors.generic')} (${code || text})`
-  }
-
   const submitInvitation = async event => {
     event.preventDefault()
     setInviteError('')
@@ -150,11 +146,13 @@ export default function SettingsPage() {
       institutionId: inviteForm.institutionId || institutionId || null
     })
     if (!result.ok) {
-      setInviteError(inviteErrorText(result))
+      setInviteError(result.error === 'duplicate_account' || result.error === 'duplicate_invitation'
+        ? t('settings.duplicate')
+        : t(result.error === 'email' ? 'invitations.emailRequired' : 'errors.forbidden'))
       return
     }
     setInviteToken(result.token || '')
-    setInviteForm({ name: '', email: '', role: 'coach', institutionId: institutionId || '' })
+    setInviteForm(current => ({ ...current, name: '', email: '' }))
     toast(t(result.emailSent ? 'invitations.emailDelivered' : 'invitations.sent'))
   }
 
@@ -225,18 +223,40 @@ export default function SettingsPage() {
   const grantAccess = async event => {
     event.preventDefault()
     setAccessError('')
+    if (accessUserId !== user.id) {
+      setAccessError(t('errors.forbidden'))
+      return
+    }
+    if (supabaseClient) {
+      try {
+        const desired = new Set(accessInstitutionIds)
+        const current = new Set(user.institutionAccess || [])
+        for (const institutionItem of db.institutions || []) {
+          const wasGranted = current.has(institutionItem.id)
+          const shouldGrant = desired.has(institutionItem.id)
+          if (wasGranted === shouldGrant) continue
+          const { error } = await supabaseClient.schema('app').rpc('platform_owner_set_institution_access', {
+            p_institution_id: institutionItem.id,
+            p_granted: shouldGrant
+          })
+          if (error) throw error
+        }
+        await refresh()
+        toast(t('common.saved'))
+      } catch (error) {
+        console.error('Platform Owner institution access update failed:', error)
+        setAccessError(t('errors.forbidden'))
+      }
+      return
+    }
     const result = await mutate((draft, actor) => updateUserInstitutionAccess(
       draft, actor, accessUserId, accessInstitutionIds
     ))
     if (result.ok) {
-      refresh()
+      await refresh()
       toast(t('common.saved'))
     } else {
-      setAccessError(t(result.error === 'forbidden'
-        ? 'errors.forbidden'
-        : ['role', 'notfound'].includes(result.error)
-          ? 'settings.supervisorAccessHelp'
-          : 'errors.requiredFields'))
+      setAccessError(t(result.error === 'forbidden' ? 'errors.forbidden' : 'settings.supervisorAccessHelp'))
     }
   }
 
@@ -300,7 +320,7 @@ export default function SettingsPage() {
             <Field label={t('app.institution')}>
               <Input value={institutionName(institution, lang)} readOnly />
             </Field>
-            {user.role === 'supervisor' ? (
+            {user.role === 'platform_owner' ? (
               <Field label={t('common.institution')} hint={t('settings.supervisorOnly')}>
                 <Select
                   value={institutionOverride || ''}
@@ -338,7 +358,7 @@ export default function SettingsPage() {
           <div className="permission-box">
             <div><ShieldCheck size={16} /> <strong>{t('role.coach')}</strong> — {t('settings.coachPermissions')}</div>
             <div><ShieldCheck size={16} /> <strong>{t('role.director')}</strong> / <strong>{t('role.admin')}</strong> — {t('barme.title')}, {t('nav.tests')}, {t('nav.students')}</div>
-            <div><ShieldCheck size={16} /> <strong>{t('role.supervisor')}</strong> — {t('settings.supervisorOnly')}</div>
+            <div><ShieldCheck size={16} /> <strong>{t('role.platform_owner')}</strong> — {t('settings.supervisorOnly')}</div>
           </div>
           <p className="muted small">{t('settings.roleHelp')}</p>
           <p className="muted small">{t('settings.ownerDecision6')}</p>
@@ -382,7 +402,7 @@ export default function SettingsPage() {
                   value={accessUserId}
                   onChange={e => {
                     const nextId = e.target.value
-                    const target = supervisors.find(item => item.id === nextId)
+                    const target = platformOwners.find(item => item.id === nextId)
                     setAccessUserId(nextId)
                     setAccessInstitutionIds(Array.isArray(target?.institutionAccess) ? [...target.institutionAccess] : [])
                     setAccessError('')
@@ -390,7 +410,7 @@ export default function SettingsPage() {
                   required
                 >
                   <option value="">{t('common.select')}</option>
-                  {supervisors.map(item => (
+                  {platformOwners.map(item => (
                     <option key={item.id} value={item.id}>{item.name} — {item.email}</option>
                   ))}
                 </Select>
@@ -484,12 +504,14 @@ export default function SettingsPage() {
                 {invitableRoles.map(role => <option key={role} value={role}>{t(`role.${role}`)}</option>)}
               </Select>
             </Field>
-            {user.role === 'supervisor' ? (
+            {user.role === 'platform_owner' ? (
               <Field label={t('invitations.institution')} required>
                 <Select value={inviteForm.institutionId} onChange={e => setInviteForm({ ...inviteForm, institutionId: e.target.value })} required>
                   <option value="">{t('common.select')}</option>
                   {visibleInstitutions.map(item => (
-                    <option key={item.id} value={item.id}>{item.code ? `${institutionName(item, lang)} (${item.code})` : institutionName(item, lang)}</option>
+                    <option key={item.id} value={item.id}>
+                      {institutionName(item, lang)}{item.code ? ` · ${item.code}` : ''}
+                    </option>
                   ))}
                 </Select>
               </Field>
@@ -558,7 +580,7 @@ export default function SettingsPage() {
         </ul>
       </Card>
 
-      {user.role === 'supervisor' && !isRemote ? (
+      {user.role === 'platform_owner' && !isRemote ? (
         <Card title={t('settings.about')}>
           <div className="form-stack">
             <p className="muted small">{t('settings.localPersistence')}</p>

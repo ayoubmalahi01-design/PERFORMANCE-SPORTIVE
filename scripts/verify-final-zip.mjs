@@ -113,15 +113,20 @@ check('schema-scoped app RPC calls are present', schemaRpc >= 19, { count: schem
 
 const required = [
   'package.json', 'package-lock.json', 'index.html', 'vite.config.js',
+  'src/pages/PlatformOwnerDashboard.jsx',
+  'supabase/migrations/0013_add_platform_owner_role.sql',
+  'supabase/migrations/0014_platform_owner_identity.sql',
   '.env.example', 'dist/index.html', 'wrangler.jsonc', 'supabase/MASTER_SETUP.sql',
   'supabase/config.toml', 'supabase/functions/_shared/server.ts',
   'supabase/functions/invitation-email/index.ts',
   'supabase/functions/invitation-expiry/index.ts',
   'supabase/functions/membership-decision/index.ts',
   'public/fonts/Cairo_400Regular.ttf', 'public/fonts/Cairo_700Bold.ttf',
-  'public/sw.js', 'public/_headers', 'dist/manifest.webmanifest',
+  'public/sw.js', 'public/_headers', 'dist/_redirects', 'dist/manifest.webmanifest',
   'PERFORMANCE_SPORTIVE_NEW_PROJECT_REPORT.md',
   'PERFORMANCE_SPORTIVE_COMPLETION_REPORT_2026-11-24.md',
+  'PLATFORM_OWNER_RELEASE_NOTES_2026-11-25.md',
+  'BUILD_STATUS.md',
   'tests/supabase-rpc-schema.test.js',
   'scripts/build-final-zip.mjs', 'scripts/verify-final-zip.mjs'
 ]

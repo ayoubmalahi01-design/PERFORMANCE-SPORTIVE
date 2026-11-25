@@ -16,7 +16,7 @@ import { Badge, Button, Card, Empty, PageHeader, Stat } from '../components/ui.j
 export default function DashboardPage() {
   const { db, user, institutionId, institution, lang, t, navigate, canDo, selectedYearId } = useApp()
   const scoped = Boolean(institutionId)
-  const canSeeSettings = user.role === 'supervisor' || (scoped && user.role !== 'coach')
+  const canSeeSettings = user.role === 'platform_owner' || (scoped && user.role !== 'coach')
 
   const data = useMemo(() => {
     const students = listStudents(db, institutionId)
@@ -217,7 +217,7 @@ export default function DashboardPage() {
           {scoped && canDo('years.view') ? (
             <Button variant="soft" icon={CalendarCheck} onClick={() => navigate('years')}>{t('nav.years')}</Button>
           ) : null}
-          {canDo('reports.view') && (scoped || user.role === 'supervisor') ? (
+          {canDo('reports.view') && (scoped || user.role === 'platform_owner') ? (
             <Button variant="soft" icon={FileText} onClick={() => navigate('reports')}>{t('nav.reports')}</Button>
           ) : null}
           {canSeeSettings ? (

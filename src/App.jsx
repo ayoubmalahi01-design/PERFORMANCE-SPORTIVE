@@ -12,6 +12,7 @@ import { Spinner, ToastHost } from './components/ui.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import AwaitingApprovalPage from './pages/AwaitingApprovalPage.jsx'
 import DashboardPage from './pages/DashboardPage.jsx'
+import PlatformOwnerDashboard from './pages/PlatformOwnerDashboard.jsx'
 import StudentsPage from './pages/StudentsPage.jsx'
 import StudentDetailPage from './pages/StudentDetailPage.jsx'
 import AttendancePage from './pages/AttendancePage.jsx'
@@ -71,7 +72,7 @@ const NAV_GROUPS = [
     items: [
       { page: 'conversations', label: 'nav.conversations', icon: MessageSquare, visible: (user, scope) => Boolean(scope.institutionId) && !can(user, 'notebook.write') },
       { page: 'notebook', label: 'notebook.nav', icon: NotebookPen, visible: user => can(user, 'notebook.write') },
-      { page: 'settings', label: 'nav.settings', icon: Settings, visible: (user, scope) => user.role === 'supervisor' || (Boolean(scope.institutionId) && user.role !== 'coach') }
+      { page: 'settings', label: 'nav.settings', icon: Settings, visible: (user, scope) => user.role === 'platform_owner' || (Boolean(scope.institutionId) && user.role !== 'coach') }
     ]
   }
 ]
@@ -146,7 +147,9 @@ export default function App() {
   }
 
   const safePage = allowedPages.has(route.page) ? route.page : 'dashboard'
-  const Page = PAGES[safePage] || DashboardPage
+  const Page = safePage === 'dashboard' && user.role === 'platform_owner'
+    ? PlatformOwnerDashboard
+    : (PAGES[safePage] || DashboardPage)
   const visibleNavGroups = NAV_GROUPS
     .map(group => ({ ...group, items: group.items.filter(item => !item.visible || item.visible(user, scope)) }))
     .filter(group => group.items.length > 0)

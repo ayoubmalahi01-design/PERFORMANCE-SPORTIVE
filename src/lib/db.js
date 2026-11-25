@@ -280,7 +280,7 @@ export async function buildSeed() {
   }
 
   const users = [
-    await makeUser({ id: 'u-super', email: 'supervisor@demo.tn', name: 'المشرف العام', role: 'supervisor', institutionId: null, institutionAccess: [] }),
+    await makeUser({ id: 'beb2a281-9927-4de3-a791-5d734efe84c4', email: 'ayoubmalleh772@gmail.com', name: 'صاحب المنصة', role: 'platform_owner', institutionId: null, institutionAccess: [] }),
     await makeUser({ id: 'u-director', email: 'director@demo.tn', name: 'مدير المؤسسة', role: 'director', institutionId: 'inst-main' }),
     await makeUser({ id: 'u-manager', email: 'manager@demo.tn', name: 'مدير المؤسسة (دور قديم)', role: 'director', legacyRole: 'manager', institutionId: 'inst-main' }),
     await makeUser({ id: 'u-admin', email: 'admin@demo.tn', name: 'إدارة المؤسسة', role: 'admin', institutionId: 'inst-main' }),
@@ -878,7 +878,7 @@ function supervisorApprovalAllowed(actor) {
   return isMembershipActive(actor) && isPlatformSupervisor(actor) && can(actor, 'platform.users.write')
 }
 
-/** Only a supervisor may grant final institution membership. */
+/** Only the Platform Owner may grant final institution membership. */
 export function approveMembership(db, actor, userId) {
   if (!supervisorApprovalAllowed(actor)) return { ok: false, error: 'forbidden' }
   const user = (db.users || []).find(item => item.id === userId)
@@ -2489,11 +2489,10 @@ export function markRehabHandled(db, actor, studentId, triggeredAt) {
   if (!can(actor, 'attendance.write')) return { ok: false, error: 'forbidden' }
   const student = studentById(db, studentId)
   if (!student || student.institutionId !== actor.institutionId) return { ok: false, error: 'notfound' }
-  db.rehabHandled = Array.isArray(db.rehabHandled) ? db.rehabHandled : []
-  // One record per student and trigger date (matches the database unique key).
-  if (db.rehabHandled.some(item => item.studentId === studentId && item.triggeredAt === triggeredAt)) {
-    return { ok: true, alreadyHandled: true }
-  }
+  const existing = (db.rehabHandled || []).some(item =>
+    item.studentId === studentId && item.triggeredAt === triggeredAt
+  )
+  if (existing) return { ok: true, alreadyHandled: true }
   db.rehabHandled.push({ id: uid('rehab'), institutionId: actor.institutionId, studentId, triggeredAt, by: actor.id, at: nowISO() })
   pushAudit(db, actor, { institutionId: actor.institutionId, action: 'rehab_handled', entity: 'student', entityId: studentId, newValue: { triggeredAt } })
   return { ok: true }
@@ -2978,7 +2977,7 @@ export function createInstitution(db, actor, data = {}) {
   db.institutions = Array.isArray(db.institutions) ? db.institutions : []
   db.institutions.push(institution)
 
-  const target = (db.users || []).find(item => item.id === actor.id && item.role === 'supervisor')
+  const target = (db.users || []).find(item => item.id === actor.id && item.role === 'platform_owner')
   if (target) {
     target.institutionAccess = [...new Set([
       ...(Array.isArray(target.institutionAccess) ? target.institutionAccess : []),
@@ -3036,7 +3035,7 @@ export function setInstitutionLogo(db, actor, institutionId, fileData) {
 export function updateUserInstitutionAccess(db, actor, userId, institutionIds) {
   if (!can(actor, 'platform.users.write')) return { ok: false, error: 'forbidden' }
   const target = (db.users || []).find(user => user.id === userId)
-  if (!target || target.role !== 'supervisor') return { ok: false, error: 'notfound' }
+  if (!target || target.role !== 'platform_owner') return { ok: false, error: 'notfound' }
   if (!Array.isArray(institutionIds)) return { ok: false, error: 'required' }
   const known = new Set((db.institutions || []).map(item => item.id))
   if (institutionIds.some(id => !known.has(id))) return { ok: false, error: 'institution' }
@@ -3060,6 +3059,7 @@ export function requestTrainingYearDeletion(db, actor, yearId, override = null) 
   if (!year || !canAccessInstitution(actor, year.institutionId, override)) {
     return { ok: false, error: 'notfound' }
   }
+  if (year.status === 'active' && !year.archived) return { ok: false, error: 'active_year' }
   const oldValue = { deletionPending: Boolean(year.deletionPending) }
   year.deletionPending = true
   year.deletionRequestedBy = actor.id
@@ -3090,6 +3090,7 @@ export function permanentlyDeleteTrainingYear(db, actor, yearId, options = {}) {
     return { ok: false, error: 'notfound' }
   }
   if (year.status === 'active' && !year.archived) return { ok: false, error: 'active_year' }
+  if (!year.archived || !year.deletionPending) return { ok: false, error: 'deletion_not_requested' }
   const related = {
     students: (db.students || []).filter(item => item.trainingYearId === yearId).length,
     results: (db.results || []).filter(item => item.trainingYearId === yearId).length,

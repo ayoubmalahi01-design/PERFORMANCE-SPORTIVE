@@ -295,8 +295,8 @@ check('migration 004: status, retention, BMI and Hooper rules',
 
 // 31. The running permission model has four roles and closes inactive memberships.
 check('permissions: four roles, manager normalisation and membership gate',
-  permissionsSource.includes("export const ROLE_KEYS = Object.freeze(['supervisor', 'director', 'admin', 'coach'])") &&
-  permissionsSource.includes("return role === 'manager' ? 'director' : role") &&
+  permissionsSource.includes("export const ROLE_KEYS = Object.freeze(['platform_owner', 'director', 'admin', 'coach'])") &&
+  permissionsSource.includes("if (role === 'manager') return 'director'") &&
   permissionsSource.includes('export function isMembershipActive(user)') &&
   permissionsSource.includes("if (!isMembershipActive(user)) return false") &&
   permissionsSource.includes("return status === 'active'"),
@@ -308,7 +308,7 @@ check('permissions: invitation matrix and supervisor-only review',
   permissionsSource.includes("return ['director', 'admin', 'coach'].includes(invitedRole)") &&
   permissionsSource.includes("return ['admin', 'coach'].includes(invitedRole)") &&
   permissionsSource.includes("return invitedRole === 'coach'") &&
-  permissionsSource.includes('export function isPlatformSupervisor') &&
+  permissionsSource.includes('export function isPlatformOwner') &&
   sql004.includes('ps_is_platform_supervisor()') &&
   sql004.includes('membership review is supervisor-only'),
   'supervisor → director/admin/coach; director → admin/coach; admin → coach')
@@ -452,14 +452,14 @@ check('institutions: migration 0012 is additive and included in the clean bootst
   migrationSource.includes('Migration 0012') &&
   !/drop\s+(table|column|policy|constraint)\b/i.test(migrationSource) &&
   !/delete\s+from\s+public\.(institutions|profiles|institution_memberships|sections|training_years|students|results|attendance|programs)\b/i.test(migrationSource) &&
-  read('supabase/MASTER_SETUP.sql').includes('0012_atomic_institution_creation.sql'),
+  read('supabase/MASTER_SETUP.sql').includes('0012_atomic_institution_creation.sql') && read('supabase/MASTER_SETUP.sql').includes('0013_add_platform_owner_role.sql') && !read('supabase/MASTER_SETUP.sql').includes('-- BEGIN MIGRATION 0014_platform_owner_identity.sql'),
   'no destructive statement and no automatic inclusion in the single-file package')
 
 check('deployment: root wrangler.jsonc targets dist with SPA fallback',
   exists('wrangler.jsonc') && /"directory"\s*:\s*"\.\/dist"/.test(read('wrangler.jsonc')) && /single-page-application/.test(read('wrangler.jsonc')))
 check('security headers: CSP limits scripts, frames, objects and Supabase connections',
   /Content-Security-Policy:/.test(read('public/_headers')) && /script-src 'self'/.test(read('public/_headers')) && /frame-ancestors 'none'/.test(read('public/_headers')) && /connect-src 'self' https:\/\/\*\.supabase\.co wss:\/\/\*\.supabase\.co/.test(read('public/_headers')))
-check('audit: supervisor UI uses metadata-only app.supervisor_audit RPC',
+check('audit: Platform Owner UI uses metadata-only app.supervisor_audit compatibility RPC',
   /schema\('app'\)\.rpc\('supervisor_audit'/.test(read('src/pages/AuditPage.jsx')))
 
 const summary = {

@@ -45,14 +45,9 @@ export default function AttendancePage() {
   const rehabRows = useMemo(
     () => students
       .map(student => ({ student, summary: studentSummary(db, student) }))
-      .filter(row => row.summary.rehab.markerSessionsLeft > 0 && !row.summary.rehab.handled),
+      .filter(row => row.summary.rehab.markerSessionsLeft > 0),
     [students, db]
   )
-
-  const markHandled = async (studentId, triggeredAt) => {
-    const result = await mutate((draftDB, actor) => markRehabHandled(draftDB, actor, studentId, triggeredAt))
-    toast(result.ok ? t('attendance.handledDone') : t('errors.forbidden'), result.ok ? 'success' : 'error')
-  }
 
   const setRow = (studentId, patch) => {
     setDraft(current => ({ ...current, [studentId]: { ...current[studentId], ...patch } }))
@@ -64,6 +59,14 @@ export default function AttendancePage() {
       next[student.id] = { ...(draft[student.id] || {}), status: 'present', absenceReason: 'ordinary', minutesLate: 0 }
     }
     setDraft(next)
+  }
+
+  const markHandled = async ({ student, summary: studentState }) => {
+    const result = await mutate((draftDB, actor) => markRehabHandled(
+      draftDB, actor, student.id, studentState.rehab.triggeredAt
+    ))
+    if (result.ok) toast(t('attendance.handledSaved'))
+    else toast(t('errors.forbidden'), 'error')
   }
 
   const save = async () => {
@@ -101,17 +104,19 @@ export default function AttendancePage() {
             <strong>{t('attendance.rehabTitle')}</strong>
             <p>{t('attendance.rehabBody')}</p>
             <div className="chip-row">
-              {rehabRows.map(({ student, summary: s }) => (
-                <span key={student.id} className="chip-row">
-                  <Badge tone="danger">
-                    {studentName(student, lang)} · {s.rehab.markerSessionsLeft}/2
+              {rehabRows.map(row => (
+                <div className="rehab-chip" key={row.student.id}>
+                  <Badge tone={row.summary.rehab.handled ? 'success' : 'danger'}>
+                    {studentName(row.student, lang)} · {row.summary.rehab.markerSessionsLeft}/2
                   </Badge>
-                  {canDo('attendance.write') && s.rehab.triggeredAt ? (
-                    <Button size="sm" variant="ghost" onClick={() => markHandled(student.id, s.rehab.triggeredAt)}>
+                  {row.summary.rehab.handled ? (
+                    <Badge tone="success">{t('attendance.handled')}</Badge>
+                  ) : canDo('attendance.write') ? (
+                    <Button size="sm" variant="soft" onClick={() => markHandled(row)}>
                       {t('attendance.markHandled')}
                     </Button>
                   ) : null}
-                </span>
+                </div>
               ))}
             </div>
           </div>

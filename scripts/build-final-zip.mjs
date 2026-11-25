@@ -29,6 +29,10 @@ const REQUIRED = [
   '.env.example',
   'reference/LOCAL_PREPARATION_ADDENDUM_2026-11-22.md',
   'src/context/AppContext.jsx',
+  'src/pages/PlatformOwnerDashboard.jsx',
+  'src/lib/permissions.js',
+  'supabase/migrations/0013_add_platform_owner_role.sql',
+  'supabase/migrations/0014_platform_owner_identity.sql',
   'src/lib/office.js',
   'src/lib/supabase/invitationService.js',
   'src/lib/supabase/authService.js',
@@ -48,7 +52,10 @@ const REQUIRED = [
   'dist/index.html',
   'PERFORMANCE_SPORTIVE_NEW_PROJECT_REPORT.md',
   'PERFORMANCE_SPORTIVE_FINAL_COMPLETION_REPORT.md',
-  'PERFORMANCE_SPORTIVE_COMPLETION_REPORT_2026-11-24.md'
+  'PERFORMANCE_SPORTIVE_COMPLETION_REPORT_2026-11-24.md',
+  'PERFORMANCE_SPORTIVE_AUDIT_AND_REPAIR_2026-11-25.md',
+  'PLATFORM_OWNER_RELEASE_NOTES_2026-11-25.md',
+  'BUILD_STATUS.md'
 ]
 
 const SECRET_PATTERNS = [

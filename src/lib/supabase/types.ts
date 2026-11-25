@@ -2,7 +2,7 @@
 // They are prepared for review; regenerate from a live database only after an
 // explicitly authorised deployment. No secrets are present here.
 
-export type AppRole = 'supervisor' | 'director' | 'admin' | 'coach'
+export type AppRole = 'platform_owner' | 'director' | 'admin' | 'coach'
 export type MembershipStatus = 'pending' | 'active' | 'rejected'
 export type InvitationStatus = 'sent' | 'accepted' | 'expired' | 'cancelled' | 'revoked'
 export type YearStatus = 'planning' | 'active' | 'closed' | 'archived'
