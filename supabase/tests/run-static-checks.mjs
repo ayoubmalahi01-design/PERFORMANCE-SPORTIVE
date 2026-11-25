@@ -67,9 +67,9 @@ const sqlByFile = new Map(files.map(f => [f, fs.readFileSync(path.join(migration
 const allSql = [...sqlByFile.values()].join('\n')
 
 // --- Migration order and structure -----------------------------------------
-check('migrations: exactly 14 numbered files', files.length === 14, files.join(', '))
+check('migrations: exactly 17 numbered files', files.length === 17, files.join(', '))
 const numbers = files.map(f => Number(f.slice(0, 4)))
-check('migrations: sequential numbering 0001-0014',
+check('migrations: sequential numbering 0001-0017',
   numbers.every((n, i) => n === i + 1), numbers.join(','))
 for (const [name, sql] of sqlByFile) {
   const n = name.slice(0, 4)
@@ -107,6 +107,19 @@ const typeNames = uniqueNames(/create\s+type\s+([\w.]+)/gi, 'types')
 // CREATE FUNCTION definitions must be globally unique.
 const functionNames = uniqueNames(/create\s+function\s+([\w.]+)/gi, 'functions')
 check('tables: at least 30 protected tables defined', tableNames.length >= 30, `count ${tableNames.length}`)
+check('account lifecycle: migration adds status gate and Platform Owner RPC', /account_status/i.test(read('supabase/migrations/0016_platform_owner_account_lifecycle.sql')) && /set_account_status/i.test(read('supabase/migrations/0016_platform_owner_account_lifecycle.sql')) && /is_active_user/i.test(read('supabase/migrations/0016_platform_owner_account_lifecycle.sql')))
+check('account lifecycle: final deletion retains profile identity and history', /deleted_identity_retained[\s\S]*coach_notebook|tombstone/i.test(read('supabase/migrations/0016_platform_owner_account_lifecycle.sql')))
+check('account lifecycle: server Edge Function bans Auth user and calls audited RPC', /auth\.admin\.updateUserById[\s\S]*set_account_status/.test(read('supabase/functions/account-management/index.ts')))
+check('platform owner scope repair: migration 0017 is additive and idempotent', (() => {
+  const sql = read('supabase/migrations/0017_platform_owner_institution_scope_repair.sql')
+  return /beb2a281-9927-4de3-a791-5d734efe84c4/i.test(sql)
+    && /ayoubmalleh772@gmail\.com/i.test(sql)
+    && /insert\s+into\s+public\.supervisor_institution_access/i.test(sql)
+    && /on\s+conflict\s*\(\s*user_id\s*,\s*institution_id\s*\)\s*do\s+nothing/i.test(sql)
+    && /created_by\s+is\s+null/i.test(sql)
+    && !/\b(delete\s+from|drop\s+table|truncate|alter\s+table\s+.*\s+drop)\b/i.test(sql)
+})())
+check('invitations: Edge Function delegates role matrix to PostgreSQL RPCs', /create_invitation[\s\S]*resend_invitation/.test(read('supabase/functions/invitation-email/index.ts')) && !/requirePermission\(context, 'platform\.invitations\.write'\)/.test(read('supabase/functions/invitation-email/index.ts')))
 
 const policyKeys = [...allSql.matchAll(/create\s+policy\s+(\w+)\s+on\s+([\w.]+)/gi)]
   .map(m => `${m[2].toLowerCase()}.${m[1].toLowerCase()}`)
@@ -347,7 +360,7 @@ check('rpc: .from() table access stays on the default public schema',
 check('rpc: Edge Functions keep JWT verification and caller identity', (() => {
   const config = read('supabase/config.toml')
   const server = read('supabase/functions/_shared/server.ts')
-  return (config.match(/verify_jwt\s*=\s*true/g) || []).length === 3 &&
+  return (config.match(/verify_jwt\s*=\s*true/g) || []).length === 4 &&
     server.includes('export function bearer(') &&
     server.includes('Authorization:') && server.includes('Bearer ${jwt}') &&
     server.includes('requirePermission')

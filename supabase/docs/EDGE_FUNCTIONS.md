@@ -1,6 +1,6 @@
 # Edge Functions — deployment prerequisites and verification
 
-Hosted-project status (2026-11-25): deployed and ACTIVE — `invitation-email` v4, `invitation-expiry` v2, `membership-decision` v2. The functions were deployed after migrations 0013–0015. A real Auth email was not sent during validation; browser end-to-end testing remains outstanding.
+Hosted-project status (2026-11-25, updated): ACTIVE — `invitation-email` v5, `invitation-expiry` v2, `membership-decision` v2, `account-management` v1. The invitation function delegates inviter role/institution authorization to PostgreSQL RPCs (Owner/Director/Admin matrix); account management is Platform Owner-only and uses Auth Admin ban/unban plus the audited `app.set_account_status` RPC. A real Auth email and real account lifecycle action were not executed during validation; browser end-to-end testing remains outstanding.
 
 ## 1. Server secrets (owner action, never commit)
 
@@ -30,6 +30,7 @@ confirmed separately before any of these RPC calls can succeed.
 supabase functions deploy invitation-email --verify-jwt
 supabase functions deploy invitation-expiry --verify-jwt
 supabase functions deploy membership-decision --verify-jwt
+supabase functions deploy account-management --verify-jwt
 ```
 
 ## 3. Invitation lifecycle to verify after deployment
@@ -45,11 +46,21 @@ supabase functions deploy membership-decision --verify-jwt
 | Resend | `app.resend_invitation` rotates the token and restarts the 7-day window; the function then calls `inviteUserByEmail()` again. If Auth refuses a second invite, the function returns `email_delivery_failed` rather than claiming success. |
 | History | Read `invitation_events` through RLS (inviter, Platform Owner or institution user with `invitations.write`). |
 
+## 4. Account lifecycle (`account-management`)
+
+- Only the fixed Platform Owner identity may suspend, restore, or final-delete an institutional account.
+- The function verifies the target membership belongs to an institution in `app.my_context().institution_ids` before using the Auth Admin API.
+- Suspension bans the Auth user and sets `profiles.account_status = suspended`; the shared `app_private.is_active_user()` gate denies database access immediately.
+- Restore removes the Auth ban and returns the profile to `active`; the existing institution membership status still applies (pending/rejected memberships are not automatically approved).
+- Final deletion bans the Auth user, changes its Auth email to a non-deliverable tombstone address, and anonymizes the profile. It deliberately does not delete the profile/Auth UUID or any historical rows; results, attendance, sessions, student notes, private coach notebook ownership and audit references remain intact.
+- Deleted accounts cannot be restored through this workflow. The Platform Owner account cannot be modified.
+
+
 The seven-day validity is an **application** rule enforced by the database. It
 is separate from the Supabase Auth invite link lifetime; do not describe them
 as the same clock.
 
-## 4. Failure behavior
+## 5. Failure behavior
 
 - Missing server env var → HTTP 500 `missing_server_config:*`, no synthetic data.
 - `inviteUserByEmail()` fails → `email_delivery_failed`; for creation the fresh
@@ -58,7 +69,7 @@ as the same clock.
   `notified: false, reason: "auth_email_flow_is_auth_only"` with the authoritative
   status, because no generic e-mail provider is configured.
 
-## 5. Why this is not yet "live verified"
+## 6. Why this is not yet "live verified"
 
 Deployment, secret configuration, live RLS/Auth tests, Supabase Auth invitation delivery and the
 expiry scheduler all require authorization and dashboard/CLI access that were

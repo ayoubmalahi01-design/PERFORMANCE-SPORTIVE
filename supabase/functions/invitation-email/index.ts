@@ -15,7 +15,6 @@ import {
   invitationRedirect,
   readBody,
   requireContext,
-  requirePermission,
   respond,
   rpcError,
   userClient
@@ -49,8 +48,10 @@ async function deliver(email: string, redirectTo: string, metadata: Record<strin
 
 Deno.serve(async (req: Request): Promise<Response> => handle(req, async () => {
   const client = userClient(bearer(req))
-  const context = await requireContext(client)
-  requirePermission(context, 'platform.invitations.write')
+  await requireContext(client)
+  // create_invitation/resend_invitation/cancel_invitation enforce the exact
+  // institution-scoped inviter matrix in PostgreSQL. Do not require a platform
+  // permission here: Directors and Admins are valid institutional inviters.
 
   const body = await readBody(req)
   const action = body.action === 'resend' ? 'resend' : 'create'

@@ -119,3 +119,12 @@ Then test desktop at common widths (1280, 1366, 1440, 1920), mobile at 360/390/4
 - Full `npm test`: 119 passed; 5 test files could not load because required packages were unavailable in this environment.
 - JavaScript `.js`/`.mjs` and service-worker syntax checks passed.
 - `npm ci` could not complete because npm registry DNS resolution failed (`EAI_AGAIN`). No fresh Vite build or updated `dist/` was produced. See `BUILD_STATUS.md`.
+
+
+## 7. Hosted follow-up implementation (25 November 2026)
+
+The follow-up execution added hosted migration 0016 (`platform_owner_account_lifecycle`) and deployed `invitation-email` v5 plus `account-management` v1. The new migration adds a central account status gate and an audited Platform Owner RPC. Suspended/deleted accounts fail `app_private.is_active_user()`; final deletion is a retained profile tombstone so historical UUID foreign keys, results, attendance, sessions, coach notebook ownership and audit references are not cascaded away. The Auth user is banned; final deletion also moves its Auth email to a non-deliverable tombstone address and removes profile email/phone/name from the live profile.
+
+The invitation Edge Function no longer requires the platform-only invitation permission before invoking PostgreSQL. `create_invitation`, `resend_invitation` and `cancel_invitation` remain the authoritative role/institution checks, allowing the intended Platform Owner / Director / Admin invitation matrix. Supabase Auth `inviteUserByEmail()` remains the delivery mechanism; no external SMTP provider was introduced.
+
+The matching frontend source adds a Platform Owner institution switcher, direct institution entry from the Platform Owner dashboard, account suspend/restore/final-delete controls, and suspended/deleted login-state messaging. These source changes are packaged in the updated ZIP; a production build and real-user end-to-end verification still need to be completed before release.

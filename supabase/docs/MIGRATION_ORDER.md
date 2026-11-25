@@ -2,8 +2,8 @@
 
 The `0001`–`0012` chain is a one-time bootstrap for an empty, disposable,
 locally authorised database. **Never replay it on the existing hosted project.**
-The hosted project was upgraded additively with `0013`–`0015`; these are the
-owner-role follow-up migrations recorded in its migration history.
+The hosted project was upgraded additively with `0013`–`0016`; these are the
+Platform Owner follow-up migrations recorded in its migration history.
 
 | # | File | Depends on | Creates / changes | Critical invariant |
 |---:|---|---|---|---|
@@ -23,7 +23,7 @@ owner-role follow-up migrations recorded in its migration history.
 | 0013 | `0013_add_platform_owner_role.sql` | 0012 + hosted project patches | Adds the `platform_owner` enum value in a separate committed migration | Enum value is committed before any function/constraint references it |
 | 0014 | `0014_platform_owner_identity.sql` | 0013 | Binds `platform_owner` to `ayoubmalleh772@gmail.com`, exposes the public owner role from `app.my_context()`, and adds explicit owner institution-scope RPC | Only the exact owner UUID/email can hold the role; legacy SQL authorization maps internally |
 | 0015 | `0015_platform_owner_runtime_compatibility.sql` | 0014 | Updates membership decision triggers and invitation cancel/resend authorization for the new owner identity | Only Platform Owner can approve/reject; invitation actions retain institution scope |
-| 0015 | `0015_platform_owner_runtime_compatibility.sql` | 0014 | Updates membership decision triggers and invitation cancel/resend authorization for the new owner identity | Only Platform Owner can approve/reject; invitation actions retain institution scope |
+| 0016 | `0016_platform_owner_account_lifecycle.sql` | 0015 + hosted project | Adds active/suspended/deleted profile state, a central active-user gate, PII-redacted profile audit payloads, and the Platform Owner account-status RPC | Suspended/deleted accounts lose access immediately; final deletion preserves profile UUID and all historical references |
 
 > **Corrected chain:** `0002` creates `profiles` before `institutions` (required by the `created_by` foreign key). `0007`/`0008` use `profiles.platform_role` for platform identity and resolve institution roles through active `institution_memberships`. Institution permissions use `has_permission(text, uuid)`; the one-argument overload is reserved for platform permissions. `0012` is included in the one-time clean bootstrap but is also the separately reviewed additive patch required by the existing hosted project.
 
@@ -31,7 +31,7 @@ owner-role follow-up migrations recorded in its migration history.
 
 - This is a one-time bootstrap for a new empty database, not a repeatable migration or an upgrade script.
 - Some object definitions are intentionally one-time (`CREATE TABLE`, trigger creation); do not replay the chain.
-- The existing hosted project was inspected read-only on 2026-11-24. No migration or SQL was applied.
+- The hosted project received additive migrations 0013–0016 on 2026-11-25. Never replay the bootstrap chain on the existing database.
 - If a local runtime becomes available, parse and apply in a throwaway database first, then run catalog, RLS, Auth and Storage tests from `docs/TESTING.md`.
 
 ## Files intentionally outside this sequence

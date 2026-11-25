@@ -1,6 +1,6 @@
 # Auth and invitation workflow
 
-Hosted-project update (2026-11-25): Platform Owner migrations 0013–0015 are applied. Transactional rollback tests passed for invite acceptance, pending status, approval and rejection. Real Auth email delivery and browser end-to-end login were not exercised.
+Hosted-project update (2026-11-25): Platform Owner migrations 0013–0016 are applied; `invitation-email` is deployed as v5 and no longer blocks Director/Admin invitations with a platform-only permission check. Transactional rollback tests passed for invite acceptance, pending status, approval and rejection. Real Auth email delivery and browser end-to-end login were not exercised.
 
 ## 1. Roles and authority
 
@@ -32,8 +32,7 @@ at column level; the prepared invitation listing uses an explicit column list.
 Actual delivery is implemented locally in the secured `invitation-email` Edge
 Function: after the RPC returns the raw token once, the function calls
 `auth.admin.inviteUserByEmail()` so Supabase Auth sends the message via the
-Supabase Auth invitation mechanism. No external SMTP provider is configured or added. Delivery is subject to the current Supabase Auth email settings and limits. The function has not been deployed or remotely tested; if delivery fails, the fresh invitation is cancelled server-side rather than
-reported as sent. See `EDGE_FUNCTIONS.md`.
+Supabase Auth invitation mechanism. No external SMTP provider is configured or added. Delivery is subject to the current Supabase Auth email settings and limits. The function is recorded as deployed in the hosted project's sync record, but this audit did not re-verify it; if delivery fails, the fresh invitation is cancelled server-side rather than reported as sent. See `EDGE_FUNCTIONS.md`.
 
 ## 3. Redeem
 

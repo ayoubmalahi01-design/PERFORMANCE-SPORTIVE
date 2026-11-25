@@ -97,3 +97,11 @@ not exposed to clients.
 `app.permanently_delete_program`, and `app.supervisor_audit` are the intended
 write entry points. Each checks role, active membership and institution scope
 before mutating data.
+
+## Platform Owner account lifecycle (migration 0016)
+
+- Only the fixed Platform Owner identity may call `app.set_account_status`.
+- `active`, `suspended`, and `deleted` are global profile lifecycle states; they are separate from institution membership approval (`pending`, `active`, `rejected`).
+- `app_private.is_active_user()` requires `profiles.account_status = 'active'`, so suspension/deletion immediately closes RLS and RPC access across institutions.
+- Auth suspension/restoration and final-delete banning are performed only by the server-side `account-management` Edge Function. The service-role key is never sent to the browser.
+- Final deletion is a tombstone, not a SQL DELETE: the profile/Auth UUID and FK references are retained so results, attendance, sessions, student notes, coach notebook ownership and audit history are not cascaded away.

@@ -1,15 +1,19 @@
-# Edge Functions (locally implemented, NOT deployed)
+# Edge Functions (source; hosted state recorded)
 
-These functions are the **only** server-side boundary for invitation delivery.
-They contain no keys, no external SMTP provider credentials and no fake delivery result. They have
-**not** been deployed and their remote dependencies (secrets, Supabase Auth email delivery settings,
-scheduling) have **not** been configured in this mission.
+These functions are the **only** server-side boundary for invitation delivery and
+Platform Owner account management. They contain no keys, no external SMTP
+provider credentials and no fake delivery result.
+
+The hosted project's own sync record states that `invitation-email` v5,
+`invitation-expiry` v2, `membership-decision` v2 and `account-management` v1 are
+deployed. This audit did **not** deploy or re-verify them.
 
 | Function | What it really does | Remote status |
 |---|---|---|
-| `invitation-email` | Verifies caller JWT via `app.my_context()`, creates/rotates the application invitation through `app.create_invitation` / `app.resend_invitation` (7-day expiry + audit events), then calls `auth.admin.inviteUserByEmail()` through Supabase Auth. No external SMTP provider is configured or added; delivery follows current Auth settings and limits. | Requires deployment + server secrets |
-| `invitation-expiry` | Supervisor-only trigger for `app.expire_invitations()`, which marks expired invitations and appends `expired` events. | Requires deployment |
-| `membership-decision` | Verifies that an approve/reject decision is actually persisted and returns the authoritative status. Returns `notified: false` — Supabase Auth invitation delivery is limited to Auth-owned e-mails and cannot send arbitrary notification e-mails and no other provider is configured. | Requires deployment |
+| `invitation-email` | Verifies caller JWT via `app.my_context()`, creates/rotates the application invitation through `app.create_invitation` / `app.resend_invitation` (7-day expiry + audit events), then calls `auth.admin.inviteUserByEmail()` through Supabase Auth. No external SMTP provider is configured or added; delivery follows current Auth settings and limits. | Recorded as v5; not re-verified here |
+| `invitation-expiry` | Platform Owner-only trigger for `app.expire_invitations()`, which marks expired invitations and appends `expired` events. | Recorded as v2; not re-verified here |
+| `membership-decision` | Verifies that an approve/reject decision is actually persisted and returns the authoritative status. Returns `notified: false` — Supabase Auth invitation delivery is limited to Auth-owned e-mails and no other provider is configured. | Recorded as v2; not re-verified here |
+| `account-management` | Platform Owner-only Auth ban/unban plus the audited `app.set_account_status` RPC. Final delete is a tombstone; no historical row is cascade-deleted. | Recorded as v1; not re-verified here |
 | `_shared/server.ts` | Server-only helpers: CORS, JWT extraction, anon+user JWT client, service-role admin client, fail-closed error mapping. | Local helper |
 
 ## Security contract

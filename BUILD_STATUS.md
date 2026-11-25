@@ -1,34 +1,68 @@
-# Build status — 25 November 2026
+# Build and production status — 25 November 2026 (local audit re-run)
 
-This handoff archive contains the complete repaired application source, SQL migrations, Edge Function source, tests, and release scripts. It intentionally does **not** contain a `dist/` directory because a fresh production build could not be generated in the preparation environment.
+## Source and workspace
 
-## Verification performed
+- Source archive: `PERFORMANCE-SPORTIVE-UPDATED-SOURCE-2026-11-25.zip`.
+- Audit workspace: `PERFORMANCE-SPORTIVE-FULL-AUDIT-REPAIR/PERFORMANCE-SPORTIVE`.
+- This workspace is an independent copy. The original source archive and the existing project folders were not modified.
 
-- ZIP/source input integrity: passed before edits.
-- `node scripts/verify-static.mjs`: 44 passed, 0 failed, 1 skipped (45 checks).
-- `node supabase/tests/run-static-checks.mjs`: 234 passed, 0 failed.
-- Selected dependency-free application tests: 110 passed, 0 failed.
-- Full `npm test`: 119 passed; 5 test files could not load because packages (`jszip`, `@supabase/supabase-js`, and PDF dependencies) were absent.
-- JavaScript `.js` / `.mjs` syntax checks and service-worker syntax: passed.
+## Hosted Supabase changes recorded before this audit
 
-## Why `dist/` is absent
+These facts come from the project's own recorded history. This audit did not connect to the hosted project, execute SQL, or re-verify the hosted state.
 
-`npm ci` could not finish because the environment could not resolve/reach `registry.npmjs.org` (`EAI_AGAIN`). The release ZIP builder correctly requires `dist/index.html` and will not label this source archive as a production release.
+- Project `dnauaplmyccplqxfjzur` is recorded as `ACTIVE_HEALTHY` (Postgres 17.11).
+- The existing Platform Owner identity is recorded as unchanged and active.
+- Additive migrations `0013`–`0016` are recorded as applied.
+- `0016_platform_owner_account_lifecycle` adds a global account status gate (`active`, `suspended`, `deleted`) and an audited Platform Owner RPC.
+- `app_private.is_active_user()` denies suspended/deleted accounts immediately at the database/RLS layer.
+- Final account deletion is a retained tombstone: profile UUID and historical foreign-key references remain; the Auth user is banned and its email is changed to a non-deliverable tombstone address. Profile PII is removed from the live profile; future profile audit snapshots redact email, phone and full name.
+- Edge Function `invitation-email` is recorded as ACTIVE v5. Its incorrect platform-only permission pre-check was removed; PostgreSQL invitation RPCs remain the authority for Platform Owner / Director / Admin role and institution rules. Delivery remains Supabase Auth `inviteUserByEmail()`; no external SMTP provider was added.
+- Edge Function `account-management` is recorded as ACTIVE v1 with JWT verification enabled. It performs Auth ban/unban and calls the audited database RPC.
+- `invitation-expiry` v2 and `membership-decision` v2 are recorded as ACTIVE.
 
-## Rebuild on a network-enabled machine
+## Frontend changes present in this source
 
-```bash
-npm ci
-npm test
-npm run verify:static
-npm run test:supabase
-npm run build
-npm run build:zip
-npm run verify:zip
+- Persistent Platform Owner institution selector in the top bar; selecting an institution opens its Students page.
+- Direct “Open institution” actions on the Platform Owner institution directory.
+- Account management controls in Settings: suspend, restore, and final-delete tombstone. The current Platform Owner cannot suspend/delete itself.
+- Suspended/deleted accounts receive a distinct access-denied screen; deleted identity email is not shown in app state.
+- The institution and account views consume the database-authoritative context and RLS-visible data; no local demo fallback is introduced.
+
+## Local verification results (this workspace)
+
+| Command | Result |
+|---|---|
+| `npm ci` | PASS — 57 packages installed, 58 audited, 0 vulnerabilities |
+| `npm test` | PASS — 151 tests passed, 0 failed |
+| `npm run verify:static` | PASS — 45 checks passed, 0 failed, 0 skipped |
+| `npm run test:supabase` | PASS — 244 checks passed, 0 failed |
+| `npm run build` | PASS — Vite 8.3.8, 2,391 modules, 23 files in `dist/` |
+
+### Build output
+
+```text
+dist/index.html                     1.14 kB │ gzip:   0.55 kB
+dist/assets/index-BroiDmYN.css     23.22 kB │ gzip:   5.36 kB
+dist/assets/index-CmvlakOC.js   2,202.58 kB │ gzip: 796.87 kB
 ```
 
-Only after all commands pass should `PERFORMANCE-SPORTIVE-FINAL.zip` be treated as the deployable bundle.
+The only build warning is Vite's chunk-size advisory for the single JavaScript bundle. It is not a build failure.
 
-## Database and deployment boundary
+## Repair applied in this workspace
 
-Migrations 0013 and 0014 are prepared but not executed. Do not run `MASTER_SETUP.sql` against the existing Supabase project; it is a one-time bootstrap for a new empty project. Apply migration 0013 and then 0014 separately only after confirming the exact owner Auth profile. No Supabase, Cloudflare, GitHub, Auth, Storage, SMTP, or production deployment action was performed during this preparation.
+- `tests/supabase-rpc-schema.test.js`: the expected number of `verify_jwt = true` function entries was corrected from 3 to 4 because `account-management` is now configured. No application behaviour was changed.
+
+## Readiness
+
+- **Production build:** PASS locally.
+- **Ready to push to GitHub:** source is internally consistent and builds, but this workspace is not a Git repository and no push was performed. Review `REMAINING_ISSUES.md` and `SUPABASE_PENDING_CHANGES.md` first.
+- **Ready to deploy to Cloudflare:** not yet. A production deploy still needs browser/mobile acceptance tests, hosted schema/RLS/Edge runtime verification, and the owner-login issue resolved.
+- **Production-ready claim:** no. Local static/unit/build evidence is complete, but live Supabase/Auth/RLS/Storage/Edge behaviour is not verified.
+
+## Safety boundary
+
+- No Cloudflare deployment, DNS update, GitHub push, or secret change was performed.
+- No Supabase SQL, migration, Auth, Storage, or Edge Function change was performed.
+- No Auth user was suspended, restored, or deleted during verification.
+- No business data was deleted or modified.
+- No `dist/` output is claimed as a deployed release; it is a local build artifact.
