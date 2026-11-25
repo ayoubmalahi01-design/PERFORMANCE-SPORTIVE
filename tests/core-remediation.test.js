@@ -11,6 +11,7 @@ import {
   backendStatus,
   buildSeed,
   bulkSaveResults,
+  closeTrainingYear,
   cancelledTestsFor,
   institutionById,
   markConversationRead,
@@ -242,6 +243,8 @@ test('institution logo, explicit supervisor access and safe year deletion stay i
   const year = activeTrainingYear(db, 'inst-main')
   const countBefore = db.trainingYears.length
   assert.equal(requestTrainingYearDeletion(db, admin, year.id).error, 'forbidden')
+  assert.equal(requestTrainingYearDeletion(db, director, year.id).error, 'active_year')
+  assert.equal(closeTrainingYear(db, director, year.id).ok, true)
   assert.equal(requestTrainingYearDeletion(db, director, year.id).ok, true)
   const stored = db.trainingYears.find(item => item.id === year.id)
   assert.equal(stored.deletionPending, true)
