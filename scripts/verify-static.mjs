@@ -414,6 +414,54 @@ check('documentation: local-only state, no deploy/email and ZIP exclusions',
   preparationDocs.includes('ZIP'),
   'README.md, README_AR.md and the 2026-11-22 addendum are aligned')
 
+// 40. Institution registration must work from an empty table and be reachable
+// from the supervisor UI through the shared domain validation.
+const domainSource = read('src/lib/db.js')
+const adapterSource = read('src/lib/supabase/dbAdapter.js')
+const reposSource = read('src/lib/supabase/repositories.js')
+const contextSource = read('src/context/AppContext.jsx')
+const settingsSource = read('src/pages/SettingsPage.jsx')
+check('institutions: creation is wired end-to-end for an empty table',
+  domainSource.includes('export function prepareInstitution(') &&
+  domainSource.includes('export function createInstitution(') &&
+  adapterSource.includes('export async function createInstitutionRemote(') &&
+  contextSource.includes('createInstitutionRemote(db, user, data)') &&
+  settingsSource.includes('createInstitution(institutionForm)') &&
+  settingsSource.includes("canDo('platform.institutions.write')"),
+  'domain + adapter + context + supervisor-only Settings form')
+
+// 41. Creation is one atomic security-definer RPC; the old grant+seed sequence
+// and the direct institution insert must not return.
+const migrationSource = read('supabase/migrations/0012_atomic_institution_creation.sql')
+check('institutions: one atomic creator RPC, no self-grant or old sequence',
+  domainSource.includes("!isPlatformSupervisor(actor) || !can(actor, 'platform.institutions.write')") &&
+  adapterSource.includes('repos.createInstitution({') &&
+  reposSource.includes(".schema('app').rpc('create_institution'") &&
+  !adapterSource.includes('grantSupervisorAccess') &&
+  !adapterSource.includes('seedInstitutionDefaults') &&
+  !reposSource.includes(".rpc('grant_supervisor_access'") &&
+  !reposSource.includes(".rpc('seed_institution_defaults'") &&
+  migrationSource.includes('create or replace function app.create_institution(') &&
+  migrationSource.includes('perform app.seed_institution_defaults(v_institution.id)') &&
+  !/disable\s+row\s+level\s+security|rls\s+disable|service_role/i.test(adapterSource),
+  'single app.create_institution RPC; creator access from created_by; defaults seeded in the same transaction')
+
+// 42. The new migration is additive and must not become executable setup before
+// ChatGPT has reviewed it against the hosted project.
+check('institutions: migration 0012 is additive and included in the clean bootstrap',
+  migrationSource.includes('Migration 0012') &&
+  !/drop\s+(table|column|policy|constraint)\b/i.test(migrationSource) &&
+  !/delete\s+from\s+public\.(institutions|profiles|institution_memberships|sections|training_years|students|results|attendance|programs)\b/i.test(migrationSource) &&
+  read('supabase/MASTER_SETUP.sql').includes('0012_atomic_institution_creation.sql'),
+  'no destructive statement and no automatic inclusion in the single-file package')
+
+check('deployment: root wrangler.jsonc targets dist with SPA fallback',
+  exists('wrangler.jsonc') && /"directory"\s*:\s*"\.\/dist"/.test(read('wrangler.jsonc')) && /single-page-application/.test(read('wrangler.jsonc')))
+check('security headers: CSP limits scripts, frames, objects and Supabase connections',
+  /Content-Security-Policy:/.test(read('public/_headers')) && /script-src 'self'/.test(read('public/_headers')) && /frame-ancestors 'none'/.test(read('public/_headers')) && /connect-src 'self' https:\/\/\*\.supabase\.co wss:\/\/\*\.supabase\.co/.test(read('public/_headers')))
+check('audit: supervisor UI uses metadata-only app.supervisor_audit RPC',
+  /schema\('app'\)\.rpc\('supervisor_audit'/.test(read('src/pages/AuditPage.jsx')))
+
 const summary = {
   checks: results.length,
   passed: results.filter(result => result.ok && !result.skipped).length,

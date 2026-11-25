@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 import JSZip from 'jszip'
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const zipName = 'PERFORMANCE-SPORTIVE-NEW-COMPLETE.zip'
+const zipName = 'PERFORMANCE-SPORTIVE-FINAL.zip'
 const zipPath = path.join(appDir, zipName)
 const resultPath = path.join(appDir, 'NEW_ZIP_VERIFICATION.json')
 const sidecarPath = `${zipPath}.sha256`
@@ -24,6 +24,7 @@ const REQUIRED = [
   'package-lock.json',
   'index.html',
   'vite.config.js',
+  'wrangler.jsonc',
   '.gitignore',
   '.env.example',
   'reference/LOCAL_PREPARATION_ADDENDUM_2026-11-22.md',
@@ -46,7 +47,8 @@ const REQUIRED = [
   'public/_headers',
   'dist/index.html',
   'PERFORMANCE_SPORTIVE_NEW_PROJECT_REPORT.md',
-  'PERFORMANCE_SPORTIVE_FINAL_COMPLETION_REPORT.md'
+  'PERFORMANCE_SPORTIVE_FINAL_COMPLETION_REPORT.md',
+  'PERFORMANCE_SPORTIVE_COMPLETION_REPORT_2026-11-24.md'
 ]
 
 const SECRET_PATTERNS = [

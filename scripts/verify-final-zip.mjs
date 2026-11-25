@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 import JSZip from 'jszip'
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const zipName = 'PERFORMANCE-SPORTIVE-NEW-COMPLETE.zip'
+const zipName = 'PERFORMANCE-SPORTIVE-FINAL.zip'
 const zipPath = path.join(appDir, zipName)
 const sidecarPath = `${zipPath}.sha256`
 const builderReportPath = path.join(appDir, 'NEW_ZIP_VERIFICATION.json')
@@ -113,7 +113,7 @@ check('schema-scoped app RPC calls are present', schemaRpc >= 19, { count: schem
 
 const required = [
   'package.json', 'package-lock.json', 'index.html', 'vite.config.js',
-  '.env.example', 'dist/index.html', 'supabase/MASTER_SETUP.sql',
+  '.env.example', 'dist/index.html', 'wrangler.jsonc', 'supabase/MASTER_SETUP.sql',
   'supabase/config.toml', 'supabase/functions/_shared/server.ts',
   'supabase/functions/invitation-email/index.ts',
   'supabase/functions/invitation-expiry/index.ts',
@@ -121,6 +121,7 @@ const required = [
   'public/fonts/Cairo_400Regular.ttf', 'public/fonts/Cairo_700Bold.ttf',
   'public/sw.js', 'public/_headers', 'dist/_redirects', 'dist/manifest.webmanifest',
   'PERFORMANCE_SPORTIVE_NEW_PROJECT_REPORT.md',
+  'PERFORMANCE_SPORTIVE_COMPLETION_REPORT_2026-11-24.md',
   'tests/supabase-rpc-schema.test.js',
   'scripts/build-final-zip.mjs', 'scripts/verify-final-zip.mjs'
 ]
