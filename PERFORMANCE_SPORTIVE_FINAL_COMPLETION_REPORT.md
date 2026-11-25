@@ -1,3 +1,5 @@
+> Historical report: the current public platform role is now `platform_owner` for `ayoubmalleh772@gmail.com`. See `PLATFORM_OWNER_RELEASE_NOTES_2026-11-25.md` for the current role and migration plan.
+
 # PERFORMANCE SPORTIVE — Final Completion Report
 
 > **Historical provenance document.** This report describes the source project at

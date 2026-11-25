@@ -101,3 +101,21 @@ npm run build
 ```
 
 Then test desktop at common widths (1280, 1366, 1440, 1920), mobile at 360/390/412px in RTL and LTR, and the installed PWA after the service-worker v4 update. Only after those pass should the remaining test-catalog and rehabilitation UI requirements be designed and migrated.
+
+## 7. Platform Owner role update (local package)
+
+- The only Platform Owner identity is `ayoubmalleh772@gmail.com` with the existing profile UUID `beb2a281-9927-4de3-a791-5d734efe84c4`.
+- The user-facing role is `platform_owner`; the old `supervisor` role is removed from the application role catalog and invitation choices.
+- Migrations `0013` and `0014` add the enum value and migrate the exact owner profile. The old enum label and SQL function/table names remain only as an internal compatibility sentinel for existing RLS/RPC logic.
+- Migration `0014` clears legacy platform-role assignment from any other profile and adds a constraint binding `platform_owner` to the exact UUID and email.
+- The owner dashboard reports platform metadata only; it does not read student records, results, attendance, conversations or private coach notebooks without an explicit institution grant.
+- These migrations are prepared only; they have not been executed against Supabase.
+
+## 8. Final verification update after Platform Owner implementation
+
+- General static validator: 44 passed, 0 failed, 1 skipped (45 checks).
+- Supabase static validator: 234 passed, 0 failed.
+- Dependency-free application regression selection: 110 passed, 0 failed.
+- Full `npm test`: 119 passed; 5 test files could not load because required packages were unavailable in this environment.
+- JavaScript `.js`/`.mjs` and service-worker syntax checks passed.
+- `npm ci` could not complete because npm registry DNS resolution failed (`EAI_AGAIN`). No fresh Vite build or updated `dist/` was produced. See `BUILD_STATUS.md`.
