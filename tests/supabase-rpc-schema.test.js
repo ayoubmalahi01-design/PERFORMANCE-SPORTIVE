@@ -128,7 +128,7 @@ test('sign-in, membership checks and JWT verification are unchanged', () => {
   assert.ok(server.includes('membership_not_active'))
 
   const config = read('supabase/config.toml')
-  assert.equal((config.match(/verify_jwt\s*=\s*true/g) || []).length, 3)
+  assert.equal((config.match(/verify_jwt\s*=\s*true/g) || []).length, 4)
 })
 
 test('service-role remains server-only and limited to the Auth admin client', () => {
