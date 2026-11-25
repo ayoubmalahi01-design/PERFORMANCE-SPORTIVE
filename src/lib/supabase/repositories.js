@@ -94,26 +94,6 @@ export function createRepositories(client) {
         p_result_id: resultId, p_status: status, p_reason: reason || ''
       }))
     },
-    async requestYearDeletion(yearId) {
-      return unwrap(await client.schema('app').rpc('request_year_deletion', {
-        p_year_id: yearId
-      }))
-    },
-    async permanentlyDeleteYear(yearId, confirmation) {
-      return unwrap(await client.schema('app').rpc('permanently_delete_year', {
-        p_year_id: yearId, p_confirmation: confirmation
-      }))
-    },
-    async permanentlyDeleteProgram(programId, confirmation) {
-      return unwrap(await client.schema('app').rpc('permanently_delete_program', {
-        p_program_id: programId, p_confirmation: confirmation
-      }))
-    },
-    async markRehabHandled(studentId, triggeredAt) {
-      return unwrap(await client.schema('app').rpc('mark_rehab_handled', {
-        p_student_id: studentId, p_triggered_at: triggeredAt
-      }))
-    },
     async listResultStatusHistory(resultId) {
       return unwrap(await client.from('result_status_history').select('*')
         .eq('result_id', resultId).order('occurred_at'))

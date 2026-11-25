@@ -2489,10 +2489,6 @@ export function markRehabHandled(db, actor, studentId, triggeredAt) {
   if (!can(actor, 'attendance.write')) return { ok: false, error: 'forbidden' }
   const student = studentById(db, studentId)
   if (!student || student.institutionId !== actor.institutionId) return { ok: false, error: 'notfound' }
-  const existing = (db.rehabHandled || []).some(item =>
-    item.studentId === studentId && item.triggeredAt === triggeredAt
-  )
-  if (existing) return { ok: true, alreadyHandled: true }
   db.rehabHandled.push({ id: uid('rehab'), institutionId: actor.institutionId, studentId, triggeredAt, by: actor.id, at: nowISO() })
   pushAudit(db, actor, { institutionId: actor.institutionId, action: 'rehab_handled', entity: 'student', entityId: studentId, newValue: { triggeredAt } })
   return { ok: true }
@@ -3059,7 +3055,6 @@ export function requestTrainingYearDeletion(db, actor, yearId, override = null) 
   if (!year || !canAccessInstitution(actor, year.institutionId, override)) {
     return { ok: false, error: 'notfound' }
   }
-  if (year.status === 'active' && !year.archived) return { ok: false, error: 'active_year' }
   const oldValue = { deletionPending: Boolean(year.deletionPending) }
   year.deletionPending = true
   year.deletionRequestedBy = actor.id
@@ -3090,7 +3085,6 @@ export function permanentlyDeleteTrainingYear(db, actor, yearId, options = {}) {
     return { ok: false, error: 'notfound' }
   }
   if (year.status === 'active' && !year.archived) return { ok: false, error: 'active_year' }
-  if (!year.archived || !year.deletionPending) return { ok: false, error: 'deletion_not_requested' }
   const related = {
     students: (db.students || []).filter(item => item.trainingYearId === yearId).length,
     results: (db.results || []).filter(item => item.trainingYearId === yearId).length,

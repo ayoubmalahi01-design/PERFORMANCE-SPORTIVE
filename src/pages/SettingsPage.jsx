@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useState } from 'react'
 import {
   Building2, Database, Globe2, Plus, RotateCcw, ShieldCheck, UserPlus, Users
 } from 'lucide-react'
@@ -58,21 +58,6 @@ export default function SettingsPage() {
   const [inviteError, setInviteError] = useState('')
   const [inviteToken, setInviteToken] = useState('')
 
-  // A platform supervisor may see several institutions. Keep the selected
-  // institution valid as the database snapshot changes (including after a
-  // newly-created institution is loaded).
-  useEffect(() => {
-    if (user.role !== 'supervisor') return
-    const availableIds = new Set(visibleInstitutions.map(item => item.id))
-    setInviteForm(current => {
-      if (current.institutionId && availableIds.has(current.institutionId)) return current
-      const preferredId = institutionId && availableIds.has(institutionId)
-        ? institutionId
-        : (visibleInstitutions[0]?.id || '')
-      return { ...current, institutionId: preferredId }
-    })
-  }, [user.role, institutionId, visibleInstitutions])
-
   const sections = (db.sections || []).filter(s => s.institutionId === institutionId)
   const users = usersForInstitution(db, institutionId)
   const supervisors = (db.users || []).filter(item => item.role === 'supervisor')
@@ -110,9 +95,6 @@ export default function SettingsPage() {
         return
       }
       setInstitutionForm({ code: '', nameAr: '', nameFr: '', nameEn: '' })
-      if (user.role === 'supervisor' && result.institution?.id) {
-        setInviteForm(current => ({ ...current, institutionId: result.institution.id }))
-      }
       toast(t('settings.institutionCreated'))
     } finally {
       setInstitutionBusy(false)
@@ -130,6 +112,22 @@ export default function SettingsPage() {
     }
   }
 
+  // Show the real reason instead of always claiming "not allowed".
+  const inviteErrorText = result => {
+    const code = String(result.error || '')
+    const text = String(result.message || '')
+    if (code === 'duplicate_account' || code === 'duplicate_invitation') return t('settings.duplicate')
+    if (code === 'email' || code === 'invalid_email') return t('invitations.emailRequired')
+    if (code === 'forbidden') return t('errors.forbidden')
+    if (code === 'email_delivery_failed') return t('invitations.deliveryFailed')
+    if (['name_required', 'invalid_role', 'invalid_institution'].includes(code)) return t('invitations.invalidInput')
+    if (code === 'invite_failed' || code === 'backend_unavailable' || code === 'functions_url_missing'
+      || /^edge_function_(404|5\d\d)$/.test(code) || code.startsWith('missing_server_config')
+      || /failed to fetch|networkerror/i.test(text)) return t('invitations.serviceUnavailable')
+    if (/already|duplicate|live invitation/i.test(text)) return t('settings.duplicate')
+    return `${t('errors.generic')} (${code || text})`
+  }
+
   const submitInvitation = async event => {
     event.preventDefault()
     setInviteError('')
@@ -141,13 +139,11 @@ export default function SettingsPage() {
       institutionId: inviteForm.institutionId || institutionId || null
     })
     if (!result.ok) {
-      setInviteError(result.error === 'duplicate_account' || result.error === 'duplicate_invitation'
-        ? t('settings.duplicate')
-        : t(result.error === 'email' ? 'invitations.emailRequired' : 'errors.forbidden'))
+      setInviteError(inviteErrorText(result))
       return
     }
     setInviteToken(result.token || '')
-    setInviteForm(current => ({ ...current, name: '', email: '' }))
+    setInviteForm({ name: '', email: '', role: 'coach', institutionId: institutionId || '' })
     toast(t(result.emailSent ? 'invitations.emailDelivered' : 'invitations.sent'))
   }
 
@@ -481,10 +477,8 @@ export default function SettingsPage() {
               <Field label={t('invitations.institution')} required>
                 <Select value={inviteForm.institutionId} onChange={e => setInviteForm({ ...inviteForm, institutionId: e.target.value })} required>
                   <option value="">{t('common.select')}</option>
-                  {visibleInstitutions.map(item => (
-                    <option key={item.id} value={item.id}>
-                      {institutionName(item, lang)}{item.code ? ` · ${item.code}` : ''}
-                    </option>
+                  {(db.institutions || []).map(item => (
+                    <option key={item.id} value={item.id}>{institutionName(item, lang)}</option>
                   ))}
                 </Select>
               </Field>

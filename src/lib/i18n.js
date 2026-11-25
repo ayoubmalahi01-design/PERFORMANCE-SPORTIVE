@@ -199,8 +199,6 @@ const ROWS = [
   ['attendance.student', 'التلميذ', 'Élève', 'Student'],
   ['attendance.consecutiveAbsences', 'غيابات متتالية', 'Absences consécutives', 'Consecutive absences'],
   ['attendance.rehabTriggered', 'إعادة التأهيل — تم التفعيل', 'إعادة التأهيل — تم التفعيل', 'إعادة التأهيل — تم التفعيل'],
-  ['attendance.markHandled', 'تمت المتابعة', 'Marquer comme pris en charge', 'Mark as handled'],
-  ['attendance.handledSaved', 'تم تسجيل متابعة حالة إعادة التأهيل.', 'Le suivi de réhabilitation a été enregistré.', 'Rehabilitation follow-up was recorded.'],
   ['attendance.handled', 'تمت المعالجة', 'Traité', 'Handled'],
   ['attendance.absenceOrdinary', 'غياب عادي', 'Absence ordinaire', 'Ordinary absence'],
   ['attendance.absencePermission', 'رخصة', 'Permission', 'Permission'],
@@ -650,6 +648,9 @@ const ROWS = [
   ['invitations.rejected', 'مرفوض', 'Refusé', 'Rejected'],
   ['invitations.tokenOnce', 'رمز الدعوة يظهر مرة واحدة. انسخه الآن وأرسله بالبريد الإلكتروني.', 'Le jeton n’apparaît qu’une fois. Copiez-le et envoyez-le par e-mail.', 'The token is shown once. Copy it now and send it by email.'],
   ['invitations.emailRequired', 'البريد الإلكتروني مطلوب وصحيح', 'E-mail requis et valide', 'Valid email is required'],
+  ['invitations.deliveryFailed', 'تعذّر إرسال البريد. الدعوة أُلغيت، تحقق من البريد أو من حدّ الإرسال في Supabase ثم أعد المحاولة', "Envoi de l'e-mail impossible. L'invitation a été annulée : vérifiez l'adresse ou la limite d'envoi Supabase", 'E-mail could not be sent. The invitation was cancelled: check the address or the Supabase email limit'],
+  ['invitations.serviceUnavailable', 'خدمة الدعوات غير متاحة: تأكد من نشر الدالة invitation-email وضبط APP_URL في Supabase', "Service d'invitation indisponible : déployez la fonction invitation-email et définissez APP_URL dans Supabase", 'Invitation service unavailable: deploy the invitation-email function and set APP_URL in Supabase'],
+  ['invitations.invalidInput', 'بيانات الدعوة ناقصة: الاسم أو الدور أو المؤسسة', "Données d'invitation incomplètes : nom, rôle ou établissement", 'Incomplete invitation data: name, role or institution'],
   ['invitations.rejectReason', 'سبب الرفض (مطلوب):', 'Motif du refus (obligatoire) :', 'Rejection reason (required):'],
   ['invitations.emailDelivered', 'أُرسلت الدعوة بالبريد الإلكتروني عبر Supabase Auth.', 'Invitation envoyée par e-mail via Supabase Auth.', 'Invitation sent by email via Supabase Auth.'],
 

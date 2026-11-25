@@ -565,13 +565,10 @@ export async function persistMutations(draft, previous) {
 
   const plans = []
   const unsupportedDeletes = []
-  const rpcManagedDeletes = new Set(['trainingYears', 'programs'])
   for (const config of TABLES) {
     if (!config.writable) continue
     const pair = changedPairs(draft[config.domain] || [], previous?.[config.domain] || [])
-    if (pair.removed.length && !config.deletable && !rpcManagedDeletes.has(config.domain)) {
-      unsupportedDeletes.push(config.domain)
-    }
+    if (pair.removed.length && !config.deletable) unsupportedDeletes.push(config.domain)
     plans.push({ config, ...pair })
   }
   if (unsupportedDeletes.length) {
@@ -582,44 +579,8 @@ export async function persistMutations(draft, previous) {
   }
 
   for (const { config, changed, removed } of plans) {
-    if (config.domain === 'trainingYears') {
-      // These lifecycle operations must use their audited, permission-checked
-      // RPCs; direct client upserts/deletes would bypass database attribution.
-      const deletionRequests = changed.filter(({ row, previous: before }) =>
-        row.deletionPending && !before?.deletionPending
-      )
-      for (const { row } of deletionRequests) await repos.requestYearDeletion(row.id)
-      const ordinaryChanges = changed.filter(({ row, previous: before }) =>
-        !(row.deletionPending && !before?.deletionPending)
-      )
-      for (const id of removed) await repos.permanentlyDeleteYear(id, 'PERMANENT_DELETE')
-      if (ordinaryChanges.length) {
-        await repos.upsertRows(config.table, ordinaryChanges.map(({ row, previous: before }) =>
-          toRemote(config, row, before ? toRemote(config, before) : null)
-        ))
-      }
-      continue
-    }
-    if (config.domain === 'programs' && removed.length) {
-      for (const id of removed) await repos.permanentlyDeleteProgram(id, 'PERMANENT_DELETE')
-    } else if (removed.length) {
-      await repos.deleteRows(config.table, removed)
-    }
+    if (removed.length) await repos.deleteRows(config.table, removed)
     if (!changed.length) continue
-
-    if (config.domain === 'rehabHandled') {
-      const additions = changed.filter(({ previous: before }) => !before)
-      for (const { row } of additions) {
-        await repos.markRehabHandled(row.studentId, row.triggeredAt)
-      }
-      const updates = changed.filter(({ previous: before }) => before)
-      if (updates.length) {
-        await repos.upsertRows(config.table, updates.map(({ row, previous: before }) =>
-          toRemote(config, row, before ? toRemote(config, before) : null)
-        ))
-      }
-      continue
-    }
 
     if (config.domain === 'institutions') {
       // Direct institution insertion is disabled. Creation must use the atomic

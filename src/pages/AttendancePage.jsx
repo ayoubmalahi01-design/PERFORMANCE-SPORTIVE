@@ -3,7 +3,7 @@ import { Activity, CalendarCheck, Save, UserCheck } from 'lucide-react'
 import { useApp } from '../context/AppContext.jsx'
 import { todayISO } from '../lib/calc.js'
 import {
-  listStudents, markRehabHandled, saveAttendance, sectionName, studentName, studentSummary
+  listStudents, saveAttendance, sectionName, studentName, studentSummary
 } from '../lib/db.js'
 import {
   Badge, Button, Card, Empty, Field, Input, PageHeader, Select, Stat
@@ -61,14 +61,6 @@ export default function AttendancePage() {
     setDraft(next)
   }
 
-  const markHandled = async ({ student, summary: studentState }) => {
-    const result = await mutate((draftDB, actor) => markRehabHandled(
-      draftDB, actor, student.id, studentState.rehab.triggeredAt
-    ))
-    if (result.ok) toast(t('attendance.handledSaved'))
-    else toast(t('errors.forbidden'), 'error')
-  }
-
   const save = async () => {
     setBusy(true)
     const records = students.map(student => ({
@@ -104,19 +96,10 @@ export default function AttendancePage() {
             <strong>{t('attendance.rehabTitle')}</strong>
             <p>{t('attendance.rehabBody')}</p>
             <div className="chip-row">
-              {rehabRows.map(row => (
-                <div className="rehab-chip" key={row.student.id}>
-                  <Badge tone={row.summary.rehab.handled ? 'success' : 'danger'}>
-                    {studentName(row.student, lang)} · {row.summary.rehab.markerSessionsLeft}/2
-                  </Badge>
-                  {row.summary.rehab.handled ? (
-                    <Badge tone="success">{t('attendance.handled')}</Badge>
-                  ) : canDo('attendance.write') ? (
-                    <Button size="sm" variant="soft" onClick={() => markHandled(row)}>
-                      {t('attendance.markHandled')}
-                    </Button>
-                  ) : null}
-                </div>
+              {rehabRows.map(({ student, summary: s }) => (
+                <Badge key={student.id} tone="danger">
+                  {studentName(student, lang)} · {s.rehab.markerSessionsLeft}/2
+                </Badge>
               ))}
             </div>
           </div>
