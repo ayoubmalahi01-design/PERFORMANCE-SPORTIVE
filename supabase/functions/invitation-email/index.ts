@@ -50,7 +50,13 @@ async function deliver(email: string, redirectTo: string, metadata: Record<strin
 Deno.serve(async (req: Request): Promise<Response> => handle(req, async () => {
   const client = userClient(bearer(req))
   const context = await requireContext(client)
-  requirePermission(context, 'invitations.write')
+  // Institution roles carry `invitations.write`; the platform supervisor carries
+  // `platform.invitations.write` instead. Either one may call this function; the
+  // role/institution scope is still enforced again by app.create_invitation.
+  const perms = Array.isArray(context.permissions) ? context.permissions : []
+  if (!perms.includes('invitations.write') && !perms.includes('platform.invitations.write')) {
+    return fail(req, 'forbidden', 403)
+  }
 
   const body = await readBody(req)
   const action = body.action === 'resend' ? 'resend' : 'create'

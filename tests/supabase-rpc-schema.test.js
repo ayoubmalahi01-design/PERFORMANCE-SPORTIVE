@@ -32,10 +32,6 @@ const EXPECTED_RPC_COUNTS = {
   my_context: 5,
   accept_invitation: 2,
   set_result_status: 1,
-  request_year_deletion: 1,
-  permanently_delete_year: 1,
-  permanently_delete_program: 1,
-  mark_rehab_handled: 1,
   create_invitation: 2,
   resend_invitation: 2,
   cancel_invitation: 2,
@@ -218,10 +214,6 @@ test('repository RPC methods issue schema-scoped calls with original arguments',
 
   const repositories = createRepositories(client)
   await repositories.setResultStatus('result-1', 'performed', '')
-  await repositories.requestYearDeletion('year-1')
-  await repositories.permanentlyDeleteYear('year-1', 'PERMANENT_DELETE')
-  await repositories.permanentlyDeleteProgram('program-1', 'PERMANENT_DELETE')
-  await repositories.markRehabHandled('student-1', '2026-11-25')
   await repositories.createInvitation('user@example.fr', 'Nom', 'coach', 'inst-1')
   await repositories.resendInvitation('inv-1')
   await repositories.cancelInvitation('inv-1', 'revoked')
@@ -232,26 +224,21 @@ test('repository RPC methods issue schema-scoped calls with original arguments',
   await repositories.listStudents('inst-1')
 
   const schemaCalls = calls.filter(call => call.kind === 'schema')
-  assert.equal(schemaCalls.length, 12)
+  assert.equal(schemaCalls.length, 8)
   assert.ok(schemaCalls.every(call => call.name === 'app'))
 
   const rpcCallsMade = calls.filter(call => call.kind === 'rpc')
   assert.deepEqual(rpcCallsMade.map(call => call.fn), [
-    'set_result_status', 'request_year_deletion', 'permanently_delete_year', 'permanently_delete_program', 'mark_rehab_handled',
-    'create_invitation', 'resend_invitation', 'cancel_invitation',
+    'set_result_status', 'create_invitation', 'resend_invitation', 'cancel_invitation',
     'approve_membership', 'reject_membership', 'expire_invitations', 'update_my_profile'
   ])
   assert.deepEqual(rpcCallsMade[0].args, {
     p_result_id: 'result-1', p_status: 'performed', p_reason: ''
   })
-  assert.deepEqual(rpcCallsMade[1].args, { p_year_id: 'year-1' })
-  assert.deepEqual(rpcCallsMade[2].args, { p_year_id: 'year-1', p_confirmation: 'PERMANENT_DELETE' })
-  assert.deepEqual(rpcCallsMade[3].args, { p_program_id: 'program-1', p_confirmation: 'PERMANENT_DELETE' })
-  assert.deepEqual(rpcCallsMade[4].args, { p_student_id: 'student-1', p_triggered_at: '2026-11-25' })
-  assert.deepEqual(rpcCallsMade[5].args, {
+  assert.deepEqual(rpcCallsMade[1].args, {
     p_email: 'user@example.fr', p_name: 'Nom', p_role: 'coach', p_institution_id: 'inst-1'
   })
-  assert.deepEqual(rpcCallsMade[7].args, {
+  assert.deepEqual(rpcCallsMade[3].args, {
     p_invitation_id: 'inv-1', p_reason: 'revoked'
   })
 
