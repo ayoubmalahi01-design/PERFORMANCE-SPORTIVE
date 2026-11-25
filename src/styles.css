@@ -556,8 +556,9 @@ code, .mono { font-family: "Cascadia Mono", Consolas, monospace; font-size: 0.86
    spacing and type on wide screens. Tablet and phone rules below remain in
    control at <=1024px, so the mobile layout is not scaled down. */
 @media (min-width: 1025px) {
+  html { font-size: 14px; }
   body { font-size: 14px; }
-  :root { --sidebar: 240px; }
+  :root { --sidebar: 232px; }
   .sidebar-brand { padding: 16px 16px 12px; gap: 10px; }
   .sidebar-nav { padding: 12px 9px; }
   .nav-group { margin-bottom: 13px; }
@@ -577,7 +578,7 @@ code, .mono { font-family: "Cascadia Mono", Consolas, monospace; font-size: 0.86
    shrinks text and controls together and keeps the layout consistent.
    Windows display scaling (125-150%) makes laptops report 820-1100px wide, so
    this applies from 821px and the fixed sidebar stays visible there. */
-@media (min-width: 821px) {
+@media (min-width: 821px) and (max-width: 1024px) {
   html { font-size: 14px; }
   body { font-size: 14px; }
   :root { --sidebar: 224px; }
@@ -589,9 +590,6 @@ code, .mono { font-family: "Cascadia Mono", Consolas, monospace; font-size: 0.86
   .data-table th, .data-table td { padding-block: 7px; }
   .form-grid { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
   .field { min-width: 0; }
-}
-@media (min-width: 1600px) {
-  html { font-size: 15px; }
 }
 
 /* Responsive ------------------------------------------------------------- */

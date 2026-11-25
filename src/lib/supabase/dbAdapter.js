@@ -381,10 +381,23 @@ export async function loadSnapshot() {
   if (!authData?.user) return { db: null, user: null, context: null, status: await getBackendStatus() }
 
   const context = await getContext()
-  const tableRequests = Object.fromEntries(await Promise.all(TABLES.map(async config => [config.domain, repos.selectTable(config.table)])))
-  const membershipRows = await repos.selectTable('institution_memberships')
-  const accessRows = await repos.selectTable('supervisor_institution_access')
-  const profileRows = await repos.selectTable('profiles')
+  // A single table that cannot be read (missing grant, missing migration) must
+  // not lock the owner out of the app. The failure is recorded and surfaced in
+  // status.loadErrors / the console instead of being reported as bad credentials.
+  const loadErrors = []
+  const safeSelect = async table => {
+    try {
+      return await repos.selectTable(table)
+    } catch (error) {
+      loadErrors.push(`${table}: ${error?.code || ''} ${error?.message || error}`.trim())
+      console.error('[loadSnapshot] cannot read table', table, error)
+      return []
+    }
+  }
+  const tableRequests = Object.fromEntries(await Promise.all(TABLES.map(async config => [config.domain, await safeSelect(config.table)])))
+  const membershipRows = await safeSelect('institution_memberships')
+  const accessRows = await safeSelect('supervisor_institution_access')
+  const profileRows = await safeSelect('profiles')
 
   const membershipByUser = new Map()
   for (const membership of membershipRows || []) {
@@ -457,7 +470,7 @@ export async function loadSnapshot() {
     db: normalizeDB(db, { allowBootstrapDefaults: false }),
     user,
     context,
-    status: await getBackendStatus()
+    status: { ...(await getBackendStatus()), loadErrors }
   }
 }
 
@@ -568,7 +581,9 @@ export async function persistMutations(draft, previous) {
   for (const config of TABLES) {
     if (!config.writable) continue
     const pair = changedPairs(draft[config.domain] || [], previous?.[config.domain] || [])
-    if (pair.removed.length && !config.deletable) unsupportedDeletes.push(config.domain)
+    // Years and programs are removed only through audited RPCs (see below).
+    const rpcDeletes = config.domain === 'trainingYears' || config.domain === 'programs'
+    if (pair.removed.length && !config.deletable && !rpcDeletes) unsupportedDeletes.push(config.domain)
     plans.push({ config, ...pair })
   }
   if (unsupportedDeletes.length) {
@@ -579,8 +594,24 @@ export async function persistMutations(draft, previous) {
   }
 
   for (const { config, changed, removed } of plans) {
-    if (removed.length) await repos.deleteRows(config.table, removed)
+    if (removed.length) {
+      if (config.domain === 'trainingYears') {
+        for (const id of removed) await repos.permanentlyDeleteYear(id, 'PERMANENT_DELETE')
+      } else if (config.domain === 'programs') {
+        for (const id of removed) await repos.permanentlyDeleteProgram(id, 'PERMANENT_DELETE')
+      } else {
+        await repos.deleteRows(config.table, removed)
+      }
+    }
     if (!changed.length) continue
+
+    if (config.domain === 'rehabHandled') {
+      // rehab_handled has no direct INSERT policy for clients: use the RPC.
+      for (const { row, previous: before } of changed) {
+        if (!before) await repos.markRehabHandled(row.studentId, row.triggeredAt)
+      }
+      continue
+    }
 
     if (config.domain === 'institutions') {
       // Direct institution insertion is disabled. Creation must use the atomic
@@ -615,9 +646,20 @@ export async function persistMutations(draft, previous) {
           remote.storage_path = await uploadProgramFile(repos, row)
         }
       }
+      if (config.domain === 'trainingYears') {
+        // Deletion state is owned by app.request_year_deletion, never by upsert.
+        delete remote.deletion_pending
+        delete remote.deletion_requested_by
+        delete remote.deletion_requested_at
+      }
       rows.push(remote)
     }
     await repos.upsertRows(config.table, rows)
+    if (config.domain === 'trainingYears') {
+      for (const { row, previous: before } of changed) {
+        if (row.deletionPending && !before?.deletionPending) await repos.requestYearDeletion(row.id)
+      }
+    }
   }
 
   await persistDerivedRows(repos, draft, previous || {})

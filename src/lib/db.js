@@ -2489,6 +2489,11 @@ export function markRehabHandled(db, actor, studentId, triggeredAt) {
   if (!can(actor, 'attendance.write')) return { ok: false, error: 'forbidden' }
   const student = studentById(db, studentId)
   if (!student || student.institutionId !== actor.institutionId) return { ok: false, error: 'notfound' }
+  db.rehabHandled = Array.isArray(db.rehabHandled) ? db.rehabHandled : []
+  // One record per student and trigger date (matches the database unique key).
+  if (db.rehabHandled.some(item => item.studentId === studentId && item.triggeredAt === triggeredAt)) {
+    return { ok: true, alreadyHandled: true }
+  }
   db.rehabHandled.push({ id: uid('rehab'), institutionId: actor.institutionId, studentId, triggeredAt, by: actor.id, at: nowISO() })
   pushAudit(db, actor, { institutionId: actor.institutionId, action: 'rehab_handled', entity: 'student', entityId: studentId, newValue: { triggeredAt } })
   return { ok: true }

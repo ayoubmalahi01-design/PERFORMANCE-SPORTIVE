@@ -63,6 +63,26 @@ export function createRepositories(client) {
       return row
     },
 
+    // Secured, audited RPCs. The database checks role, scope and state again.
+    async markRehabHandled(studentId, triggeredAt) {
+      return unwrap(await client.schema('app').rpc('mark_rehab_handled', {
+        p_student_id: studentId, p_triggered_at: triggeredAt
+      }))
+    },
+    async requestYearDeletion(yearId) {
+      return unwrap(await client.schema('app').rpc('request_year_deletion', { p_year_id: yearId }))
+    },
+    async permanentlyDeleteYear(yearId, confirmation) {
+      return unwrap(await client.schema('app').rpc('permanently_delete_year', {
+        p_year_id: yearId, p_confirmation: confirmation
+      }))
+    },
+    async permanentlyDeleteProgram(programId, confirmation) {
+      return unwrap(await client.schema('app').rpc('permanently_delete_program', {
+        p_program_id: programId, p_confirmation: confirmation
+      }))
+    },
+
     async listStudents(institutionId) {
       return unwrap(await scoped(client, 'students', institutionId).order('last_name_ar'))
     },

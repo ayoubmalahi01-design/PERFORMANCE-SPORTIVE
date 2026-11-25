@@ -3,7 +3,7 @@ import { Activity, CalendarCheck, Save, UserCheck } from 'lucide-react'
 import { useApp } from '../context/AppContext.jsx'
 import { todayISO } from '../lib/calc.js'
 import {
-  listStudents, saveAttendance, sectionName, studentName, studentSummary
+  listStudents, markRehabHandled, saveAttendance, sectionName, studentName, studentSummary
 } from '../lib/db.js'
 import {
   Badge, Button, Card, Empty, Field, Input, PageHeader, Select, Stat
@@ -45,9 +45,14 @@ export default function AttendancePage() {
   const rehabRows = useMemo(
     () => students
       .map(student => ({ student, summary: studentSummary(db, student) }))
-      .filter(row => row.summary.rehab.markerSessionsLeft > 0),
+      .filter(row => row.summary.rehab.markerSessionsLeft > 0 && !row.summary.rehab.handled),
     [students, db]
   )
+
+  const markHandled = async (studentId, triggeredAt) => {
+    const result = await mutate((draftDB, actor) => markRehabHandled(draftDB, actor, studentId, triggeredAt))
+    toast(result.ok ? t('attendance.handledDone') : t('errors.forbidden'), result.ok ? 'success' : 'error')
+  }
 
   const setRow = (studentId, patch) => {
     setDraft(current => ({ ...current, [studentId]: { ...current[studentId], ...patch } }))
@@ -97,9 +102,16 @@ export default function AttendancePage() {
             <p>{t('attendance.rehabBody')}</p>
             <div className="chip-row">
               {rehabRows.map(({ student, summary: s }) => (
-                <Badge key={student.id} tone="danger">
-                  {studentName(student, lang)} · {s.rehab.markerSessionsLeft}/2
-                </Badge>
+                <span key={student.id} className="chip-row">
+                  <Badge tone="danger">
+                    {studentName(student, lang)} · {s.rehab.markerSessionsLeft}/2
+                  </Badge>
+                  {canDo('attendance.write') && s.rehab.triggeredAt ? (
+                    <Button size="sm" variant="ghost" onClick={() => markHandled(student.id, s.rehab.triggeredAt)}>
+                      {t('attendance.markHandled')}
+                    </Button>
+                  ) : null}
+                </span>
               ))}
             </div>
           </div>

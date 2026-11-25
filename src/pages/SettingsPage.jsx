@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import {
   Building2, Database, Globe2, Plus, RotateCcw, ShieldCheck, UserPlus, Users
 } from 'lucide-react'
@@ -56,6 +56,16 @@ export default function SettingsPage() {
     name: '', email: '', role: 'coach', institutionId: institutionId || ''
   })
   const [inviteError, setInviteError] = useState('')
+  // Keep the selected institution valid: pick the first authorised one when the
+  // list loads, and drop a selection that is no longer visible.
+  const availableIds = new Set((visibleInstitutions || []).map(item => item.id))
+  useEffect(() => {
+    if (user.role !== 'supervisor') return
+    setInviteForm(current => (availableIds.has(current.institutionId)
+      ? current
+      : { ...current, institutionId: (visibleInstitutions || [])[0]?.id || '' }))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visibleInstitutions, user.role])
   const [inviteToken, setInviteToken] = useState('')
 
   const sections = (db.sections || []).filter(s => s.institutionId === institutionId)
@@ -95,6 +105,7 @@ export default function SettingsPage() {
         return
       }
       setInstitutionForm({ code: '', nameAr: '', nameFr: '', nameEn: '' })
+      if (result.institution?.id) setInviteForm(current => ({ ...current, institutionId: result.institution.id }))
       toast(t('settings.institutionCreated'))
     } finally {
       setInstitutionBusy(false)
@@ -477,8 +488,8 @@ export default function SettingsPage() {
               <Field label={t('invitations.institution')} required>
                 <Select value={inviteForm.institutionId} onChange={e => setInviteForm({ ...inviteForm, institutionId: e.target.value })} required>
                   <option value="">{t('common.select')}</option>
-                  {(db.institutions || []).map(item => (
-                    <option key={item.id} value={item.id}>{institutionName(item, lang)}</option>
+                  {visibleInstitutions.map(item => (
+                    <option key={item.id} value={item.id}>{item.code ? `${institutionName(item, lang)} (${item.code})` : institutionName(item, lang)}</option>
                   ))}
                 </Select>
               </Field>

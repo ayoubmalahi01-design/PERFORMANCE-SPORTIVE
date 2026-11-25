@@ -198,6 +198,8 @@ const ROWS = [
   ['attendance.status', 'الحالة', 'Statut', 'Status'],
   ['attendance.student', 'التلميذ', 'Élève', 'Student'],
   ['attendance.consecutiveAbsences', 'غيابات متتالية', 'Absences consécutives', 'Consecutive absences'],
+  ['attendance.markHandled', 'تمت المتابعة', 'Suivi effectué', 'Follow-up done'],
+  ['attendance.handledDone', 'سُجّلت متابعة إعادة التأهيل', 'Suivi de réadaptation enregistré', 'Rehabilitation follow-up recorded'],
   ['attendance.rehabTriggered', 'إعادة التأهيل — تم التفعيل', 'إعادة التأهيل — تم التفعيل', 'إعادة التأهيل — تم التفعيل'],
   ['attendance.handled', 'تمت المعالجة', 'Traité', 'Handled'],
   ['attendance.absenceOrdinary', 'غياب عادي', 'Absence ordinaire', 'Ordinary absence'],

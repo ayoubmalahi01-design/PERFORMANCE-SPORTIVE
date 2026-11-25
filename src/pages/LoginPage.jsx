@@ -33,7 +33,14 @@ export default function LoginPage() {
     setBusy(true)
     const result = await login(email, password)
     setBusy(false)
-    if (!result.ok) setError(t('auth.invalid'))
+    if (!result.ok) {
+      const code = String(result.error || '')
+      // Only real credential failures say "invalid"; anything else shows its real cause.
+      const credentialCodes = ['', 'invalid_credentials', 'invalid_grant', 'auth_failed']
+      setError(credentialCodes.includes(code) && !/permission|schema|relation|does not exist/i.test(result.message || '')
+        ? t('auth.invalid')
+        : `${t('errors.generic')} (${code}${result.message && result.message !== code ? ': ' + result.message : ''})`)
+    }
   }
 
   const submitInvitation = async event => {
