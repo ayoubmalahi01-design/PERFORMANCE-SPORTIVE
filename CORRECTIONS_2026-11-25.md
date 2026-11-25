@@ -21,3 +21,14 @@ Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY as build variables on Cloudflar
 6. styles.css: desktop scale starts at 821px (root font 14px, tighter paddings, auto-fit form grid).
 7. SettingsPage.jsx: institution creation errors now show the real code/message.
 8. src/lib/supabase/repositories.js: selectTable (and listResults/listAttendance) did not await the Supabase query, so every table read returned null -> empty institutions/users/students in the UI even though rows exist in Supabase. Fixed with await.
+9. dbAdapter.loadSnapshot: a table that cannot be read no longer blocks login (recorded in status.loadErrors + console). LoginPage shows the real cause instead of always 'invalid credentials'.
+
+## Round 3 — consolidation (final package)
+10. Re-applied the repairs described in PERFORMANCE_SPORTIVE_AUDIT_AND_REPAIR_2026-11-25.md that were missing from the source:
+    invitation dropdown uses the authorised `visibleInstitutions` list (+ auto-select, + select new institution);
+    sidebar `aria-expanded` / `aria-controls` / `id="app-sidebar"`; service-worker cache v4;
+    desktop density from 1025px (html 14px) + compact 821-1024px band for scaled laptops;
+    rehab follow-up: idempotent `markRehabHandled` + attendance UI + RPC `mark_rehab_handled`;
+    year/program permanent deletion through audited RPCs (request_year_deletion, permanently_delete_year, permanently_delete_program).
+11. tests/ui-regressions.test.js and tests/rehab-handled.test.js included; RPC call counts updated (21 -> 25).
+12. Result: 119/124 tests pass; the 5 others only fail because `jszip` and `@supabase/supabase-js` are not installed in the offline sandbox. Static checks 227/227 and 44/44.
