@@ -1,18 +1,18 @@
 # Auth and invitation workflow
 
-Status: designed in SQL; not executed or remotely tested.
+Hosted-project update (2026-11-25): Platform Owner migrations 0013–0015 are applied. Transactional rollback tests passed for invite acceptance, pending status, approval and rejection. Real Auth email delivery and browser end-to-end login were not exercised.
 
 ## 1. Roles and authority
 
 | Inviter | May invite |
 |---|---|
-| supervisor | director, admin, coach — into an explicitly selected existing institution |
+| Platform Owner (`ayoubmalleh772@gmail.com`) | director, admin, coach — into an institution within the owner access scope |
 | director | admin, coach — into their own institution |
 | admin | coach — into their own institution |
 | coach | nobody |
 | pending / rejected | nobody |
 
-Supervisors cannot invite another supervisor. There are no other roles.
+Platform Owner cannot invite another Platform Owner. No Platform Owner role is assignable; the legacy enum value is internal compatibility only.
 
 ## 2. Issue
 
@@ -51,13 +51,13 @@ reported as sent. See `EDGE_FUNCTIONS.md`.
 Acceptance **never** activates a membership. This closes the legacy gap where a
 pending or rejected account could authenticate and rely only on UI checks.
 
-## 4. Supervisor approval
+## 4. Platform Owner approval
 
-- `app.approve_membership(membership_id)` requires role `supervisor`,
+- `app.approve_membership(membership_id)` requires role `Platform Owner`,
   `platform.users.write`, a `pending` row, and verified email identity.
 - `app.reject_membership(membership_id, reason)` requires the same authority and
   a nonblank reason.
-- Only a supervisor may appear as approver/rejecter; the trigger
+- Only a Platform Owner may appear as approver/rejecter; the trigger
   `trg_membership_transition` independently enforces this.
 - Approval/rejection writes an append-only invitation event and the normal audit row.
 
@@ -79,7 +79,7 @@ pending or rejected account could authenticate and rely only on UI checks.
 | Auth email differs from invitation | RPC rejects |
 | Auth email not confirmed | RPC rejects |
 | Membership pending or rejected | `is_active_user()` is false; all scoped RLS/RPCs deny |
-| Supervisor lacks explicit institution grant | Institution data remains invisible |
+| Platform Owner lacks institution access | Institution data remains invisible |
 | Direct client UPDATE of invitation/membership/profile role | No policy grants it |
 
 ## 7. Honest status

@@ -78,3 +78,8 @@ node scripts/build-supabase-package.mjs
 The first command is read-only. The second regenerates `MASTER_SETUP.sql` from
 the numbered migrations; it performs no network or database access. Migrations 0013 and 0014 are prepared locally and have not been applied. Apply 0013, then 0014 only after confirming the exact owner Auth profile exists. The one-time `MASTER_SETUP.sql` includes 0001–0013 only and must never be run on the existing project. ZIP building
 requires the locked npm dependencies and a successful production build.
+
+
+## Hosted project sync — 2026-11-25
+
+The existing hosted project was upgraded additively with migrations 0013, 0014 and 0015. Edge Functions are deployed as `invitation-email` v4, `invitation-expiry` v2 and `membership-decision` v2. Do not rerun `MASTER_SETUP.sql` or the `0001`–`0012` bootstrap chain on that existing project. See `docs/PRODUCTION_SYNC_2026-11-25.md` for the applied changes and verification limits.

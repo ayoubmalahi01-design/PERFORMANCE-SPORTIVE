@@ -50,7 +50,7 @@ async function deliver(email: string, redirectTo: string, metadata: Record<strin
 Deno.serve(async (req: Request): Promise<Response> => handle(req, async () => {
   const client = userClient(bearer(req))
   const context = await requireContext(client)
-  requirePermission(context, 'invitations.write')
+  requirePermission(context, 'platform.invitations.write')
 
   const body = await readBody(req)
   const action = body.action === 'resend' ? 'resend' : 'create'
@@ -117,7 +117,7 @@ Deno.serve(async (req: Request): Promise<Response> => handle(req, async () => {
   const token = typeof rotated === 'string' ? rotated : ''
   if (!token) throw Object.assign(new Error('invitation_resend_failed'), { status: 502 })
 
-  // RLS allows the inviter/supervisor to read the e-mail and new expiry.
+  // RLS allows the authorised inviter or Platform Owner to read the e-mail and new expiry.
   const { data: invitation, error: readError } = await client
     .from('invitations')
     .select('email, name, role, institution_id, expires_at')

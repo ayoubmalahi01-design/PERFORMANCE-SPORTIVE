@@ -1,7 +1,6 @@
 # Edge Functions — deployment prerequisites and verification
 
-Status: **locally implemented, not deployed, not remotely verified.** Nothing
-in this document was executed against the live Supabase project.
+Hosted-project status (2026-11-25): deployed and ACTIVE — `invitation-email` v4, `invitation-expiry` v2, `membership-decision` v2. The functions were deployed after migrations 0013–0015. A real Auth email was not sent during validation; browser end-to-end testing remains outstanding.
 
 ## 1. Server secrets (owner action, never commit)
 
@@ -37,14 +36,14 @@ supabase functions deploy membership-decision --verify-jwt
 
 | Step | Expected result |
 |---|---|
-| Create | Supervisor/director invites `name`, `email`, `role`, `institutionId`; function calls `app.create_invitation` (7-day `expires_at`, `created` audit row) and `auth.admin.inviteUserByEmail()` through Supabase Auth. Response contains `invitationId`, `token`, `expiresAt`, `emailSent: true`. |
+| Create | Platform Owner/director invites `name`, `email`, `role`, `institutionId`; function calls `app.create_invitation` (7-day `expires_at`, `created` audit row) and `auth.admin.inviteUserByEmail()` through Supabase Auth. Response contains `invitationId`, `token`, `expiresAt`, `emailSent: true`. |
 | Pending | Invitee clicks the Auth link, lands on `/login?invite=<token>&...`, Supabase Auth establishes a session, and the app calls `app.accept_invitation(token)`. Membership becomes `pending`, not `active`. |
 | Accept | `app.accept_invitation` requires verified e-mail and matching address; it never activates access. |
-| Approve / Reject | Only a supervisor may call `app.approve_membership` / `app.reject_membership(p_membership_id, p_reason)`; rejection reason is mandatory. History is appended to `invitation_events`. |
-| Expire | `app.expire_invitations()` marks `sent` rows with `expires_at <= now()` as `expired` and appends `expired` events. The `invitation-expiry` endpoint is a supervisor-triggered wrapper; a scheduler may be added later. |
+| Approve / Reject | Only a Platform Owner may call `app.approve_membership` / `app.reject_membership(p_membership_id, p_reason)`; rejection reason is mandatory. History is appended to `invitation_events`. |
+| Expire | `app.expire_invitations()` marks `sent` rows with `expires_at <= now()` as `expired` and appends `expired` events. The `invitation-expiry` endpoint is a Platform Owner-triggered wrapper; a scheduler may be added later. |
 | Revoke (cancel) | `app.cancel_invitation(p_invitation_id, p_reason)` rotates the stored hash so the old token cannot be redeemed, and logs `cancelled`. |
 | Resend | `app.resend_invitation` rotates the token and restarts the 7-day window; the function then calls `inviteUserByEmail()` again. If Auth refuses a second invite, the function returns `email_delivery_failed` rather than claiming success. |
-| History | Read `invitation_events` through RLS (inviter, supervisor or institution user with `invitations.write`). |
+| History | Read `invitation_events` through RLS (inviter, Platform Owner or institution user with `invitations.write`). |
 
 The seven-day validity is an **application** rule enforced by the database. It
 is separate from the Supabase Auth invite link lifetime; do not describe them

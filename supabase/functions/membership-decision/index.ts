@@ -3,7 +3,7 @@
 // Supabase Auth handles its own invitation/confirmation flow. No external
 // SMTP provider or generic notification service is configured by this project,
 // so this function deliberately does NOT
-// claim an e-mail was sent. It verifies that the supervisor's decision was
+// claim an e-mail was sent. It verifies that the Platform Owner's decision was
 // really persisted, returns the authoritative membership status, and records
 // the read in the application's audit trail via RLS-visible history.
 
