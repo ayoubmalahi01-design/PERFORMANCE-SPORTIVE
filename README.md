@@ -1,95 +1,44 @@
-# Sport Performance — حزمة التطوير المحلي (إعداد نهائي 2026-11-22)
+# Supabase integration (wired at the persistence boundary)
 
-واجهة عربية RTL لإدارة مؤسسة رياضية: التلاميذ، المتابعة، الحضور والغيابات، الاختبارات والنتائج، سجل الحصص، كراس المدرب الخاص، سجل التعديلات، والإعدادات.
+These modules are imported by `src/context/AppContext.jsx` and are the real
+persistence/Auth boundary when configured. With no usable configuration the
+application stays in an explicit local-demo mode through `src/lib/db.js`; the
+UI, routes, identity, roles and demo data are unchanged.
 
-## الحالة التنفيذية (مهم)
+## Files
 
-- التطبيق موصول محلياً بطبقة Supabase الحقيقية عند توفّر إعداد صالح: المصادقة والصلاحيات والحفظ تتم عبر `AppContext.jsx` والمستودعات المقيدة بـ RLS. في وضع العرض المحلي فقط يُستخدم `localStorage`، ويُعلَن ذلك صراحةً في الواجهة. لا تُكتب بيانات التطبيق محلياً في وضع Supabase.
-- ملفات SQL تحت `supabase/migrations/` و`supabase/MASTER_SETUP.sql` جاهزة محلياً **ولم تُنفَّذ عن بُعد**. لا يوجد تحقق حي من Auth أو RLS أو Storage.
-- إرسال الدعوات مُنفَّذ محلياً عبر دالة `invitation-email` الآمنة التي تستدعي `inviteUserByEmail()` في Supabase Auth باستخدام SMTP المُعدّ مسبقاً (Brevo). الدالة **غير منشورة** ولم يُجرَّب إرسال فعلي.
-- تقارير PDF نصية قابلة للتحديد والبحث والنسخ بالعربية والفرنسية (خطوط Cairo + ToUnicode)، مع ترقيم صفحات وتكرار رؤوس الجداول والشعار.
-- **لا مفتاح service_role ولا أي سر في الواجهة أو الحزمة.** لا نشر على Cloudflare ولا أي تغيير في الحسابات الخارجية.
+- `errors.js` — explicit fail-closed errors. No synthetic success values.
+- `supabaseClient.js` (parent folder) — real client, config validation,
+  persisted PKCE session and truthful runtime status via `app.my_context()`.
+- `authService.js` — Supabase Auth sign-in/sign-up, invitation redemption and
+  `app.my_context()` membership checks.
+- `repositories.js` — institution-scoped data access for students, results,
+  attendance, Hooper, measurements, programs, private notebook and invitations.
+- `dbAdapter.js` — real snapshot load and diff persistence; no localStorage
+  writes in Supabase mode; fail-closed deletes.
+- `invitationService.js` — browser calls to the secured Edge Functions with
+  the signed-in user's JWT only.
+- `index.js` — barrel export.
 
-## مرجع Supabase التحضيري (ليس اتصالاً)
+## Important compatibility notes
 
-- المرجع: `dnauaplmyccplqxfjzur`
-- الرابط: `https://dnauaplmyccplqxfjzur.supabase.co`
-- `application/.env` و`.env.example` يحتويان على الرابط أعلاه وقيم عناصر نائبة فقط. **`application/.env` مستبعد من الأرشيف النهائي (ZIP)**. لا تُدرج أي مفاتيح فعلية فيه.
+- Institution scope comes from `app.my_context()` (`institution_ids`), never
+  from `profiles.institution_id`, which does not exist in the new schema.
+- Every app-schema RPC is invoked as `client.schema('app').rpc('<name>', args)`.
+  The schema is a separate argument in supabase-js; `client.rpc('app.<name>')`
+  is incorrect and must not be used. `.from()` calls stay on the default
+  `public` schema. The `app` schema must appear in the Data API's exposed
+  schemas; this is a hosted-project setting that still needs separate
+  verification.
+- No service-role key, secret key or SMTP credential exists anywhere in the
+  frontend. `.env.example` contains placeholders only.
+- Edge Function delivery lives in `supabase/functions/`; no fake success is
+  returned when the function or its secrets are unavailable.
 
-## التشغيل محلياً
+## Deliberate boundaries
 
-1. فك ضغط الملف.
-2. افتح المجلد في OpenCode.
-3. ثبّت Node.js (إصدار LTS).
-4. من داخل `application/` نفّذ:
-   ```bash
-   npm install
-   npm run dev
-   ```
-5. افتح الرابط الذي يظهر في الطرفية.
-
-## الأدوار الأربعة وصلاحياتها
-
-| الدور | الصلاحية |
-| --- | --- |
-| `platform_owner` | صاحب المنصة الوحيد (`ayoubmalleh772@gmail.com`)؛ لوحة مستقلة وإدارة مؤسسات وحسابات ودعوات وتدقيق. الوصول إلى سجلات المؤسسة الخاصة صريح لكل مؤسسة. |
-| `director` | إدارة المؤسسة والسنوات التكوينية وBARÈME والبرامج وإلغاء الاختبارات الرسمية. |
-| `admin` | عمليات بيانات المؤسسة والإدخال الجماعي؛ قراءة فقط للسنوات التكوينية. |
-| `coach` | قراءة فقط لبيانات المؤسسة، مع استثناءَي كتابة فقط: هوبر والحضور/الغياب. |
-
-القيمة التاريخية `manager` تُحفظ كبيانات وصفية فقط وتُطبَّع إلى `director` في طبقة الصلاحيات؛ ليست دوراً قابلاً للاختيار.
-
-## دعوات العضوية والموافقة
-
-- مصفوفة الدعوات: Platform Owner → director/admin/coach؛ director → admin/coach؛ admin → coach؛ coach → لا يدعو أحداً.
-- الرموز تُخزَّن كتجزئة SHA-256 فقط، مع صلاحية تطبيق لمدة 7 أيام، وإعادة إرسال تُدوّر الرمز وتبدأ المدة من جديد، وإلغاء، واستخدام لمرة واحدة. الإرسال يتم عبر Supabase Auth (SMTP المُعدّ) بعد نشر الدالة الآمنة.
-- حالة العضوية: `pending` أو `active` أو `rejected`. العضو المعلَّق أو المرفوض **لا يحصل على أي صلاحية** (fail-closed) ولا يرى بيانات المؤسسة.
-- الموافقة أو الرفض من اختصاص `Platform Owner` وحده؛Accept ينشئ عضوية `pending` فقط إلى أن تتم المراجعة.
-
-## الخصوصية والكراس الخاص
-
-كراس المدرب (`coach_notes` في SQL، و`notebook.write` في الواجهة) خاص بصاحبه فقط: سياسة SELECT للمالك وحده، دون أي سياسة INSERT/UPDATE/DELETE في 003 أو 004. لا المدير ولا الإدارة ولا صاحب المنصة يقرأ محتواه دون وصول مؤسسي صريح.
-
-## حالات النتائج والاحتساب
-
-- حالة النتيجة: `pending` / `performed` / `exempt` مع سجل حالات (status history) غير قابل للتعديل.
-- النتائج المعلَّقة والمعفاة والمستبعدة (`excluded`) **لا تُحتسب كصفر ولا تدخل المقامات أو المتوسطات**؛ تُعرض الأعداد الفعلية المؤهلة.
-- إلغاء اختبار رسمي يحفظ النتائج التاريخية ونسخة BARÈME المرتبطة بها.
-
-## القياسات وهوبر
-
-- BMI: تصنيفات البالغين (18 سنة فأكثر) فقط؛ القاصر يحتفظ بالقيمة الرقمية **بدون تصنيف**.
-- Hooper: أربعة مؤشرات من 1 إلى 7؛ ألم العضلات بالمستوى 7 يعني **«شديد جداً»** (very severe). لا تُخترع أوصاف للمستويات الأخرى.
-- **إعادة التأهيل**: بعد خمس غيابات متتالية يظهر تنبيه `إعادة التأهيل` لحصتين حضوريتين فعليتين ثم ينتهي مع بقاء السجل التاريخي.
-
-## الاحتفاظ بالبيانات
-
-- أرشفة السنوات والبرامج وإلغاء الاختبارات تحافظ على السجلات والaudit ولا تحذفها نهائياً.
-- 004 يضيف أرشيف طلبات حذف للسنوات والبرامج مع حفظ العدد المرتبط بالسجلات وصفوف التدقيق؛ **لا توجد سياسة حذف فعلي**، ولا تُزال ملفات التخزين.
-
-## هيكل المشروع
-
-- `src/`: التطبيق والواجهات والمنطق المحلي (مملوك لفريق التطبيق).
-- `public/`: أصول PWA والشعارات الرسمية.
-- `supabase/`: الهجرات 0001–0011، ملف `MASTER_SETUP.sql` المولَّد، دوال Edge، الوثائق وفاحص ثابت.
-- `reference/`: نسخ محلية للقراءة فقط من وثائق/مراجع التحقق التاريخية، حتى لا يعتمد أي فاحص على ملفات خارج المشروع.
-- `scripts/verify-static.mjs`: فحص ثابت للقراءة فقط.
-- `scripts/build-supabase-package.mjs`: إعادة توليد `MASTER_SETUP.sql` من الهجرات فقط.
-- `scripts/build-final-zip.mjs`: بناء `PERFORMANCE-SPORTIVE-NEW-COMPLETE.zip` مع فحص الاستخراج والمحتوى والأسرار.
-- `scripts/verify-final-zip.mjs`: تحقق مستقل من الأرشيف النهائي بعد بنائه.
-- `public/fonts/`: خطوط Cairo المستخدمة في تقارير PDF النصية.
-
-## استبعادات الأرشيف النهائي
-
-الأرشيف النهائي هو `PERFORMANCE-SPORTIVE-NEW-COMPLETE.zip`. تُستبعد منه:
-`node_modules`، و`.env`، وأي نسخ احتياطية قديمة، والأرشيفات `*.zip`، وملفات التحقق/التواقيع المولَّدة،
-ومجلدات/ملفات الكاش والاختبار المؤقتة (`*-temp.mjs`, `debug-*.mjs`, `*.tmp`).
-تبقى ملفات الحزم (`package.json`, `package-lock.json`) والمصادر و`dist/` و`supabase/` و`reference/` داخل الحزمة.
-
-## مبدأ الخصوصية
-
-كراس المدرب خاص بصاحبه فقط في الواجهة وفي سياسات RLS. لا يكفي إخفاؤه من الواجهة؛ يجب اختبار العزل بحسابات فعلية بعد تطبيق SQL في بيئة مخولة. لم يُدخل أي بيانات تلاميذ حقيقية في هذا الإعداد المحلي.
-
-## صاحب المنصة
-
-الدور العام الوحيد هو `platform_owner`، ومربوط حصرياً بالحساب `ayoubmalleh772@gmail.com` ومعرّف الملف الشخصي المعتمد. لا يظهر `supervisor` كدور قابل للاختيار أو الدعوة؛ بقيت تسميته القديمة فقط كآلية توافق داخلية مؤقتة لدوال SQL وRLS القائمة. تفاصيل الترحيل في `PLATFORM_OWNER_RELEASE_NOTES_2026-11-25.md`.
+- Local-demo mode is explicit and never claims remote sync.
+- Supabase mode never seeds demo data locally or remotely and does not write
+  application data to localStorage.
+- No remote project was contacted and no live Auth/RLS/Storage result is
+  claimed in this local mission.
