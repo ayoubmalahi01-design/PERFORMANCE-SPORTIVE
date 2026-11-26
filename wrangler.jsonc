@@ -2,7 +2,7 @@
 // Preparation only: no deployment, no remote state change.
 // This is the single active config. There is deliberately no `main` worker
 // entry: this is a static-assets-only Workers site served from ./dist.
-// reference/cloudflare/configuration/wrangler.toml is HISTORICAL / DISABLED and must not be
+// wrangler.toml in the same directory is HISTORICAL / DISABLED and must not be
 // used for deployment. See LOCAL_PREPARATION_ADDENDUM_2026-11-22.md.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
