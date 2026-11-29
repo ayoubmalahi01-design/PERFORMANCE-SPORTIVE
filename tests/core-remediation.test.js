@@ -36,6 +36,7 @@ test('approved view permissions are separated from export and management rights'
   const db = await buildSeed()
   const coach = user(db, 'u-coach')
   const admin = user(db, 'u-admin')
+  const director = user(db, 'u-director')
   const supervisor = user(db, 'beb2a281-9927-4de3-a791-5d734efe84c4')
   const legacyManager = user(db, 'u-manager')
 
@@ -50,8 +51,10 @@ test('approved view permissions are separated from export and management rights'
 
   assert.equal(can(supervisor, 'reports.view'), true)
   assert.equal(can(supervisor, 'years.view'), true)
-  assert.equal(can(supervisor, 'programs.write'), true)
+  assert.equal(can(supervisor, 'programs.write'), false)
   assert.equal(can(supervisor, 'students.write'), false)
+  assert.equal(can(director, 'programs.write'), true)
+  assert.equal(can(admin, 'programs.write'), true)
 
   // Legacy `manager` is no longer a role: it is normalized to director and the
   // old per-role blocklist is intentionally empty because no official role has

@@ -40,6 +40,7 @@ import {
   activateTrainingYear,
   archiveTrainingYear
 } from '../src/lib/db.js'
+import { mutationInstitutionId } from '../src/lib/permissions.js'
 import { completeSur20Levels, installSur20 } from './_fixtures.mjs'
 
 function user(db, id) {
@@ -102,13 +103,16 @@ test('director, administration and supervisor boundaries are distinct', async ()
   assert.equal(can(supervisor, 'students.write'), false)
   assert.equal(can(supervisor, 'platform.institutions.write'), true)
 
+  // Platform Owner has read visibility over all institutions, but mutation
+  // scope remains explicit (institutionAccess).
+  assert.equal(canAccessInstitution(supervisor, 'inst-main'), true)
+  assert.equal(canAccessInstitution(supervisor, 'inst-second'), true)
   const scopedSupervisor = { ...supervisor, institutionAccess: ['inst-second'] }
-  assert.equal(canAccessInstitution(supervisor, 'inst-main'), false)
-  assert.equal(canAccessInstitution(scopedSupervisor, 'inst-second'), true)
-  assert.equal(canAccessInstitution(scopedSupervisor, 'inst-main'), false)
+  assert.equal(mutationInstitutionId(scopedSupervisor, 'inst-second', 'inst-second'), 'inst-second')
+  assert.equal(mutationInstitutionId(scopedSupervisor, 'inst-main', 'inst-main'), null)
   assert.equal(institutionIdFor(scopedSupervisor), null)
   assert.equal(studentById(db, 'st-7', scopedSupervisor)?.id, 'st-7')
-  assert.equal(studentById(db, 'st-1', scopedSupervisor), null)
+  assert.equal(studentById(db, 'st-1', scopedSupervisor)?.id, 'st-1')
 })
 
 test('institution-scoped writes reject cross-institution targets', async () => {
@@ -363,12 +367,14 @@ test('director cancellation preserves results but excludes the test from average
   assert.equal(db.results.length, 3, 'historical results are retained')
 })
 
-test('student by id is actor-scoped and honours only explicit supervisor access', async () => {
+test('student by id is actor-scoped and honours platform owner read visibility with institution isolation', async () => {
   const db = await buildSeed()
   const supervisor = user(db, 'beb2a281-9927-4de3-a791-5d734efe84c4')
   const coach = user(db, 'u-coach')
 
-  assert.equal(studentById(db, 'st-7', supervisor), null)
+  // Platform Owner has read visibility over all institutions.
+  assert.equal(studentById(db, 'st-7', supervisor)?.id, 'st-7')
+  // Institution roles remain institution-isolated.
   assert.equal(studentById(db, 'st-7', coach), null)
   assert.equal(studentById(db, 'st-1', coach)?.id, 'st-1')
 

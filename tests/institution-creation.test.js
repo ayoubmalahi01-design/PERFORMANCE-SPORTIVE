@@ -11,6 +11,7 @@ import {
   prepareInstitution,
   visibleInstitutionIds
 } from '../src/lib/db.js'
+import { mutationInstitutionId } from '../src/lib/permissions.js'
 
 async function emptyPlatformDb() {
   const db = await buildSeed()
@@ -50,7 +51,9 @@ test('supervisor registers the first institution while the table is empty', asyn
   // Creator access is explicit, for the new institution only.
   assert.deepEqual(supervisor.institutionAccess, [result.institution.id])
   assert.equal(canAccessInstitution(supervisor, result.institution.id), true)
-  assert.equal(canAccessInstitution(supervisor, 'inst-main'), false)
+  // Platform Owner has read visibility over all institutions, but mutation scope is explicit.
+  assert.equal(canAccessInstitution(supervisor, 'inst-main'), true)
+  assert.equal(mutationInstitutionId(supervisor, 'inst-main', 'inst-main'), null)
   assert.equal(institutionIdFor(supervisor), null)
   assert.equal(institutionIdFor(supervisor, result.institution.id), result.institution.id)
 
@@ -79,10 +82,14 @@ test('supervisor receives no automatic access to an institution they did not cre
   const foreign = { id: 'inst-foreign', code: 'FOREIGN', nameAr: 'مؤسسة أخرى' }
   db.institutions.push(foreign)
 
-  assert.equal(canAccessInstitution(supervisor, foreign.id), false)
-  assert.equal(institutionIdFor(supervisor, foreign.id), null)
-  assert.deepEqual(visibleInstitutionIds(supervisor), [created.institution.id])
-  assert.equal(db.institutions.some(item => item.id === foreign.id && supervisor.institutionAccess.includes(item.id)), false)
+  // Platform Owner has platform-wide read visibility, but no automatic mutation access.
+  assert.equal(canAccessInstitution(supervisor, foreign.id), true)
+  assert.equal(institutionIdFor(supervisor, foreign.id), foreign.id)
+  const visible = visibleInstitutionIds(supervisor, db.institutions)
+  assert.ok(visible.includes(created.institution.id))
+  assert.ok(visible.includes(foreign.id))
+  assert.equal(supervisor.institutionAccess.includes(foreign.id), false)
+  assert.equal(mutationInstitutionId(supervisor, foreign.id, foreign.id), null)
 })
 
 test('coach, director, admin and pending supervisor cannot register an institution', async () => {
@@ -128,7 +135,8 @@ test('existing demo login, roles and institutions remain intact', async () => {
   assert.equal(can(supervisor, 'platform.institutions.write'), true)
   assert.equal(can(coach, 'platform.institutions.write'), false)
   assert.equal(can(coach, 'hooper.write'), true)
-  assert.equal(canAccessInstitution(supervisor, 'inst-main'), false)
+  // Platform Owner has read visibility over all institutions.
+  assert.equal(canAccessInstitution(supervisor, 'inst-main'), true)
 
   const created = createInstitution(db, supervisor, { code: 'THIRD', nameAr: 'مؤسسة ثالثة' })
   assert.equal(created.ok, true)

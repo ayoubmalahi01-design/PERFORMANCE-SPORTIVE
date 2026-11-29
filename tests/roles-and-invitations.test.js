@@ -169,10 +169,10 @@ test('director, admin and supervisor boundaries remain exact', async () => {
     assert.equal(can(admin, action), false)
   }
 
-  for (const action of ['platform.institutions.write', 'platform.users.write', 'platform.invitations.write', 'platform.audit.read', 'programs.write', 'reports.view', 'years.view']) {
+  for (const action of ['platform.institutions.write', 'platform.users.write', 'platform.invitations.write', 'platform.audit.read', 'reports.view', 'years.view']) {
     assert.equal(can(supervisor, action), true, `supervisor must have ${action}`)
   }
-  for (const action of ['students.write', 'results.write', 'barme.write', 'users.write', 'invitations.write', 'notebook.write', 'tests.cancel', 'years.write']) {
+  for (const action of ['students.write', 'results.write', 'barme.write', 'users.write', 'invitations.write', 'notebook.write', 'tests.cancel', 'years.write', 'programs.write']) {
     assert.equal(can(supervisor, action), false)
   }
   assert.equal(isPlatformSupervisor(supervisor), true)

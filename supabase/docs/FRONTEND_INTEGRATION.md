@@ -42,7 +42,8 @@ unchanged local-demo mode remains active.
 
 1. Apply and live-test the SQL migrations in an authorized environment.
 2. Verify two-institution RLS isolation and Auth/invitation flows.
-3. Deploy the three Edge Functions with server-only secrets and verify one real
-   invitation e-mail plus the expiry/decision endpoints.
+3. Deploy the four Edge Functions (`invitation-email`, `invitation-expiry`,
+   `membership-decision`, `account-management`) with server-only secrets and
+   verify one real invitation e-mail plus the expiry/decision/account endpoints.
 4. Add integration tests asserting denied cross-institution access and denied
    non-owner notebook access.

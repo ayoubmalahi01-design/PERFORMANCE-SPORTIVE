@@ -44,10 +44,9 @@ test('institution report includes only the requested institution and its section
     () => buildInstitutionReport(db, 'inst-second', 'en', { actor: director }),
     /forbidden/
   )
-  assert.throws(
-    () => buildInstitutionReport(db, 'inst-main', 'en', { actor: supervisor }),
-    /forbidden/
-  )
+  // Platform Owner has read visibility over all institutions.
+  const ownerReport = buildInstitutionReport(db, 'inst-main', 'en', { actor: supervisor })
+  assert.equal(ownerReport.institutionId, 'inst-main')
 
   const scopedSupervisor = { ...supervisor, institutionAccess: ['inst-main'] }
   const scoped = buildInstitutionReport(db, 'inst-main', 'en', {
@@ -55,13 +54,14 @@ test('institution report includes only the requested institution and its section
     override: 'inst-main'
   })
   assert.equal(scoped.institutionId, 'inst-main')
-  assert.throws(
-    () => buildInstitutionReport(db, 'inst-second', 'en', {
-      actor: scopedSupervisor,
-      override: 'inst-second'
-    }),
-    /forbidden/
-  )
+  // Owner can read other institutions too (read visibility), report is still scoped to requested institution.
+  const second = buildInstitutionReport(db, 'inst-second', 'en', {
+    actor: scopedSupervisor,
+    override: 'inst-second'
+  })
+  assert.equal(second.institutionId, 'inst-second')
+  const inst2Ids = new Set(db.students.filter(s => s.institutionId === 'inst-second').map(s => s.id))
+  assert.ok(second.students.every(card => inst2Ids.has(card.student.id)))
 })
 
 test('export entry points reject missing rights, missing actor and cross-institution students', async () => {

@@ -1,5 +1,11 @@
 # Testing record — 2026-11-24
 
+> **Historical record.** This file describes the testing state on 24 November
+> 2026, before dependencies could be installed. It is superseded by the local
+> audit of 25 November 2026 in `TEST_RESULTS.md`, where `npm ci`, the full
+> 151-test suite, both static validators and the Vite production build passed.
+> Do not use the blocked status below as the current project status.
+
 ## 1. Local static checks completed
 
 ```bash

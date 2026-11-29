@@ -1,6 +1,6 @@
 # PERFORMANCE SPORTIVE — final Supabase preparation package
 
-Status: **LOCAL SOURCE PREPARATION ONLY; MIGRATIONS 0013–0014 NOT EXECUTED; NO EDGE/CLOUDFLARE DEPLOYMENT**
+Status: **LOCAL SOURCE AUDIT COPY; HOSTED PROJECT RECORDED AS UPGRADED TO 0016; NO SQL/EDGE/CLOUDFLARE ACTION IN THIS AUDIT**
 
 Target reference: `dnauaplmyccplqxfjzur`
 Target URL: `https://dnauaplmyccplqxfjzur.supabase.co`
@@ -9,6 +9,8 @@ The obsolete project reference recorded in the historical analysis is excluded
 from this package.
 The target Supabase project was previously inspected read-only. This local package preparation did not execute any SQL, migration, Auth, Storage, Edge Function, DNS, GitHub, Cloudflare or secret change.
 
+This copy was extracted from `PERFORMANCE-SPORTIVE-UPDATED-SOURCE-2026-11-25.zip` for a local audit and safe repairs. Hosted migration and Edge Function state described below is taken from the project's own recorded history; this audit did not connect to the hosted project and did not independently re-verify that state.
+
 ## Layout
 
 ```text
@@ -16,7 +18,7 @@ supabase/
   MASTER_SETUP.sql          self-contained SQL Editor file (generated, ordered)
   .env.example             placeholder-only environment variables
   config.toml              local preparation skeleton (no credentials)
-  migrations/              0001–0014, the single source of truth
+  migrations/              0001–0016, the single source of truth
   functions/               secured Edge Functions (implemented, not deployed)
   patches/                 additive patches for the existing hosted project
   docs/                    architecture, schema, security, setup, recovery, decisions
@@ -68,18 +70,23 @@ supabase/
 
 ## Validation entry points
 
-From `PERFORMANCE-SPORTIVE-NEW/`:
+From `PERFORMANCE-SPORTIVE-FULL-AUDIT-REPAIR/PERFORMANCE-SPORTIVE/`:
 
 ```bash
+npm ci
+npm test
+npm run verify:static
+npm run test:supabase
+npm run build
 node supabase/tests/run-static-checks.mjs
 node scripts/build-supabase-package.mjs
 ```
 
-The first command is read-only. The second regenerates `MASTER_SETUP.sql` from
-the numbered migrations; it performs no network or database access. Migrations 0013 and 0014 are prepared locally and have not been applied. Apply 0013, then 0014 only after confirming the exact owner Auth profile exists. The one-time `MASTER_SETUP.sql` includes 0001–0013 only and must never be run on the existing project. ZIP building
-requires the locked npm dependencies and a successful production build.
+The static commands are read-only. `build-supabase-package.mjs` regenerates `MASTER_SETUP.sql` from the numbered migrations; it performs no network or database access. The one-time `MASTER_SETUP.sql` includes 0001–0013 only and must never be run on the existing project. Migrations 0014–0016 are separate additive upgrades. This audit did not execute any of them.
 
 
-## Hosted project sync — 2026-11-25
+## Hosted project sync — 2026-11-25 (recorded)
 
-The existing hosted project was upgraded additively with migrations 0013–0016. Edge Functions are deployed as `invitation-email` v5, `invitation-expiry` v2, `membership-decision` v2 and `account-management` v1. Do not rerun `MASTER_SETUP.sql` or the `0001`–`0012` bootstrap chain on that existing project. See `docs/PRODUCTION_SYNC_2026-11-25.md` for the applied changes and verification limits.
+The existing hosted project is recorded as upgraded additively with migrations 0013–0016. Edge Functions are recorded as deployed as `invitation-email` v5, `invitation-expiry` v2, `membership-decision` v2 and `account-management` v1. Do not rerun `MASTER_SETUP.sql` or the `0001`–`0012` bootstrap chain on that existing project. See `docs/PRODUCTION_SYNC_2026-11-25.md` for the recorded changes and verification limits.
+
+This audit did not connect to the hosted project. Treat the recorded hosted state as unverified until a read-only SQL check confirms migration history, `app.my_context()`, exposed schemas and Edge Function versions.

@@ -17,6 +17,21 @@ returns boolean language sql stable security definer set search_path = '' as $$
 $$;
 
 -- -----------------------------------------------------------------------------
+-- Compatibility: institution_logo_history is referenced by RLS/grants/docs but
+-- was missing from the historical migration sequence. Additive, non-destructive.
+-- -----------------------------------------------------------------------------
+create table if not exists public.institution_logo_history (
+  id              uuid primary key default gen_random_uuid(),
+  institution_id  uuid not null references public.institutions(id) on delete cascade,
+  storage_path    text not null check (length(btrim(storage_path)) > 0),
+  replaced_at     timestamptz,
+  created_at      timestamptz not null default now(),
+  created_by      uuid references public.profiles(id) on delete set null
+);
+create index if not exists institution_logo_history_institution_idx
+  on public.institution_logo_history (institution_id, created_at desc);
+
+-- -----------------------------------------------------------------------------
 -- Enable RLS. FORCE is intentionally NOT used: SECURITY DEFINER helpers are
 -- owned by the migrating role and would otherwise be unable to read control
 -- tables, causing recursive policy evaluation.

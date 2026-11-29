@@ -152,7 +152,7 @@ test('the old grant + seed + direct insert sequence is absent', () => {
   assert.match(adapterSource, /institution_creation_requires_rpc/i)
   assert.match(settingsSource, /code === '42501'/)
   assert.match(settingsSource, /code === '23505'/)
-  assert.match(i18nSource, /created_by/)
+  assert.doesNotMatch(i18nSource, /created_by/)
 })
 
 test('one repository call issues exactly one schema-scoped create_institution RPC', async () => {

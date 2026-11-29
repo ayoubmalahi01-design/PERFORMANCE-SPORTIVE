@@ -42,14 +42,17 @@ test('scenario 1: Platform Owner identity is recognized and active', () => {
   assert.equal(canAccessInstitution(u, 'inst-main', 'inst-main'), true)
 })
 
-test('scenarios 2,3,4,16: Platform Owner sees scoped institutions, can select/open, and unauthorized institutions are hidden', () => {
+test('scenarios 2,3,4,16: Platform Owner sees all institutions in snapshot, can select/open read-only, mutation remains explicit', () => {
   const u = owner()
+  const snapshot = [{ id: 'inst-main' }, { id: 'inst-second' }, { id: 'inst-third' }]
+  assert.deepEqual(visibleInstitutionIds(u, snapshot).sort(), ['inst-main', 'inst-second', 'inst-third'])
   assert.deepEqual(visibleInstitutionIds(u).sort(), ['inst-main', 'inst-second'])
   assert.equal(institutionIdFor(u, 'inst-main'), 'inst-main')
   assert.equal(institutionIdFor(u, 'inst-second'), 'inst-second')
-  assert.equal(canAccessInstitution(u, 'inst-third', 'inst-third'), false)
+  assert.equal(canAccessInstitution(u, 'inst-third'), true)
+  assert.equal(canAccessInstitution(u, 'inst-third', 'inst-third'), true)
   assert.equal(mutationInstitutionId(u, 'inst-third', 'inst-third'), null)
-  assert.equal(visibleInstitutionIds(u).includes('inst-third'), false)
+  assert.equal(mutationInstitutionId(u, 'inst-main', 'inst-main'), 'inst-main')
 })
 
 test('scenarios 5,6,7,8: Platform Owner can invite Director/Admin/Coach only', () => {

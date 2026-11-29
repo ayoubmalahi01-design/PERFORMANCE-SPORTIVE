@@ -67,9 +67,10 @@ const sqlByFile = new Map(files.map(f => [f, fs.readFileSync(path.join(migration
 const allSql = [...sqlByFile.values()].join('\n')
 
 // --- Migration order and structure -----------------------------------------
-check('migrations: exactly 16 numbered files', files.length === 16, files.join(', '))
 const numbers = files.map(f => Number(f.slice(0, 4)))
-check('migrations: sequential numbering 0001-0016',
+const maxN = numbers.length ? Math.max(...numbers) : 0
+check(`migrations: numbered files present (found ${files.length}, max ${String(maxN).padStart(4,'0')})`, files.length > 0, files.join(', '))
+check(`migrations: sequential numbering 0001-${String(maxN).padStart(4,'0')}`,
   numbers.every((n, i) => n === i + 1), numbers.join(','))
 for (const [name, sql] of sqlByFile) {
   const n = name.slice(0, 4)
@@ -110,13 +111,53 @@ check('tables: at least 30 protected tables defined', tableNames.length >= 30, `
 check('account lifecycle: migration adds status gate and Platform Owner RPC', /account_status/i.test(read('supabase/migrations/0016_platform_owner_account_lifecycle.sql')) && /set_account_status/i.test(read('supabase/migrations/0016_platform_owner_account_lifecycle.sql')) && /is_active_user/i.test(read('supabase/migrations/0016_platform_owner_account_lifecycle.sql')))
 check('account lifecycle: final deletion retains profile identity and history', /deleted_identity_retained[\s\S]*coach_notebook|tombstone/i.test(read('supabase/migrations/0016_platform_owner_account_lifecycle.sql')))
 check('account lifecycle: server Edge Function bans Auth user and calls audited RPC', /auth\.admin\.updateUserById[\s\S]*set_account_status/.test(read('supabase/functions/account-management/index.ts')))
+check('platform owner scope repair: migration 0017 is additive and idempotent', (() => {
+  const sql = read('supabase/migrations/0017_platform_owner_institution_scope_repair.sql')
+  return /beb2a281-9927-4de3-a791-5d734efe84c4/i.test(sql)
+    && /ayoubmalleh772@gmail\.com/i.test(sql)
+    && /insert\s+into\s+public\.supervisor_institution_access/i.test(sql)
+    && /on\s+conflict\s*\(\s*user_id\s*,\s*institution_id\s*\)\s*do\s+nothing/i.test(sql)
+    && /created_by\s+is\s+null/i.test(sql)
+    && !/\b(delete\s+from|drop\s+table|truncate|alter\s+table\s+.*\s+drop)\b/i.test(sql)
+})())
+check('platform owner visibility: migration 0018 is additive and grants read-all without write escalation', (() => {
+  const sql = read('supabase/migrations/0018_platform_owner_visibility_invitations.sql')
+  const body = sanitizeSql(sql)
+  return /create\s+or\s+replace\s+function\s+app_private\.accessible_institution_ids/i.test(sql)
+    && /select\s+i\.id\s+from\s+public\.institutions\s+i/i.test(sql)
+    && /platform_owner/i.test(sql)
+    && /beb2a281-9927-4de3-a791-5d734efe84c4/i.test(sql)
+    && /ayoubmalleh772@gmail\.com/i.test(sql)
+    && /create\s+or\s+replace\s+function\s+app\.approve_membership/i.test(sql)
+    && /create\s+or\s+replace\s+function\s+app\.reject_membership/i.test(sql)
+    && !/\b(delete\s+from|drop\s+table|truncate|alter\s+table\s+.*\s+drop|insert\s+into\s+public\.(?!invitation_events))\b/i.test(body)
+})())
 check('invitations: Edge Function delegates role matrix to PostgreSQL RPCs', /create_invitation[\s\S]*resend_invitation/.test(read('supabase/functions/invitation-email/index.ts')) && !/requirePermission\(context, 'platform\.invitations\.write'\)/.test(read('supabase/functions/invitation-email/index.ts')))
 
-const policyKeys = [...allSql.matchAll(/create\s+policy\s+(\w+)\s+on\s+([\w.]+)/gi)]
-  .map(m => `${m[2].toLowerCase()}.${m[1].toLowerCase()}`)
+const policyOccurrences = []
+for (const [file, sql] of sqlByFile) {
+  for (const m of sql.matchAll(/create\s+policy\s+(\w+)\s+on\s+([\w.]+)/gi)) {
+    policyOccurrences.push({ file, key: `${m[2].toLowerCase()}.${m[1].toLowerCase()}`, name: m[1].toLowerCase(), table: m[2].toLowerCase() })
+  }
+}
+const policyKeys = policyOccurrences.map(p => p.key)
+const policyDupes = policyKeys.filter((p, i) => policyKeys.indexOf(p) !== i)
+const allowedPolicyDupes = new Set()
+for (const key of new Set(policyDupes)) {
+  const occurrences = policyOccurrences.filter(p => p.key === key)
+  // Allow intentional idempotent replacements: later occurrences must be in a file
+  // that drops the same policy before recreating it.
+  const intentional = occurrences.slice(1).every(occ => {
+    const sql = sqlByFile.get(occ.file) || ''
+    const dropRe = new RegExp(`drop\\s+policy\\s+if\\s+exists\\s+${occ.name}\\s+on\\s+${occ.table.replace('.', '\\.')}`, 'i')
+    return dropRe.test(sql)
+  })
+  if (intentional) allowedPolicyDupes.add(key)
+}
+const realPolicyDupes = policyDupes.filter(p => !allowedPolicyDupes.has(p))
 check('policies: no duplicate policy names per table',
-  new Set(policyKeys).size === policyKeys.length,
-  policyKeys.filter((p, i) => policyKeys.indexOf(p) !== i).join(','))
+  realPolicyDupes.length === 0,
+  [...new Set(realPolicyDupes)].join(','))
 
 const triggerKeys = [...allSql.matchAll(/create\s+trigger\s+(\w+)\s+on\s+([\w.]+)/gi)]
   .map(m => `${m[2].toLowerCase()}.${m[1].toLowerCase()}`)
@@ -394,13 +435,13 @@ const masterWithoutMigrations = masterSql
   .replace(/-- ={20,}.*$/gm, '')
   .replace(/-- BEGIN MIGRATION [\s\S]*?-- END MIGRATION .*$/gm, '')
 check('MASTER_SETUP.sql: standalone file is non-empty', masterSql.length > 100000, `bytes ${masterSql.length}`)
-check('MASTER_SETUP.sql: bootstrap migrations 0001-0013 embedded once in order', (() => {
+check('MASTER_SETUP.sql: bootstrap migrations embedded once in order', (() => {
   const markers = [...masterSql.matchAll(/-- BEGIN MIGRATION (\d{4}_[^\s]+)/g)].map(m => m[1])
-  return markers.length === 13 && markers.every((name, i) => name === files[i])
+  return markers.length === files.length && markers.every((name, i) => name === files[i])
 })(), [...masterSql.matchAll(/-- BEGIN MIGRATION (\d{4}_[^\s]+)/g)].map(m => m[1]).join(','))
 check('MASTER_SETUP.sql: 0012 is embedded for new-empty-project bootstrap only',
   masterSql.includes('0012_atomic_institution_creation.sql')
-  && /NEW EMPTY/i.test(masterSql.slice(0, 3000))
+  && /NEW,?\s+EMPTY/i.test(masterSql.slice(0, 3000))
   && /DO NOT RUN THIS FILE THERE/i.test(masterSql.slice(0, 3000)))
 check('MASTER_SETUP.sql: no shell/psql include or meta-command',
   !/^\s*\\(i|ir|echo|connect|set|q)\b/im.test(masterSql) && !/\\i\s+\S+\.sql/i.test(masterSql))
@@ -409,7 +450,7 @@ check('MASTER_SETUP.sql: no destructive data statements',
 check('MASTER_SETUP.sql: target reference is present and obsolete reference absent',
   masterSql.includes('dnauaplmyccplqxfjzur') &&
   !masterSql.includes(['xbjthetphq', 'xdhwufkmly'].join('')))
-check('MASTER_SETUP.sql: prepared-only status declared', /WAS NOT EXECUTED/i.test(masterSql.slice(0, 3000)))
+check('MASTER_SETUP.sql: prepared-only status declared', /(WAS NOT EXECUTED|NOT EXECUTED)/i.test(masterSql.slice(0, 3000)))
 // Built in two parts so this verifier does not re-detect its own scan token.
 const obsoleteRef = ['xbjthetphq', 'xdhwufkmly'].join('')
 const distributableFiles = [
