@@ -1,78 +1,125 @@
-# Database migrations (local preparation only)
+# PERFORMANCE SPORTIVE — دليل المشروع (نسخة تدقيق 2026-11-25)
 
-These files are **reviewable preparation only**. The application does not run
-them, and no Supabase, staging or production database has been touched. No SQL
-from any file in this directory was executed by the preparation work.
+واجهة عربية RTL لإدارة مؤسسة رياضية: التلاميذ، المتابعة، الحضور والغيابات، الاختبارات والنتائج، سجل الحصص، كراس المدرب الخاص، سجل التعديلات، والإعدادات.
 
-## File status
+## الحالة الحالية
 
-| File | Status |
-| --- | --- |
-| `001_performance_sportive_additive.sql` | **Historical** domain provenance: sections, BARÈME, Hooper, measurements, conversations, programs, notes, rehab tables and the first audit trigger. Do not re-apply without fresh review. |
-| `002_role_model_sur20_features.sql` | **Historical** domain provenance: canonical role model, training years, SUR20 levels, cancellations, supervisor grants and first bulk RPC. Superseded by 003. |
-| `002_STAGING_NOTES.md` | Historical staging catalogue; update object names before any future use. |
-| `003_consolidated_supabase_preparation.sql` | **Historical, self-contained consolidated preparation** (`ps3_` objects). Still **LOCAL PREPARATION ONLY — NOT EXECUTED**. See `003_CONSOLIDATED_NOTES.md`. |
-| `003_CONSOLIDATED_NOTES.md` | 003 rationale, object inventory, read-only catalog queries and unresolved decisions. |
-| `004_role_invitation_status_retention_addendum.sql` | **NEW additive follow-up** for the approved 2026-11-22 requirements. `ps4_` objects only; 003 is not edited or replaced. Still **LOCAL PREPARATION ONLY — NOT EXECUTED**. |
-| `004_ROLE_INVITATION_STATUS_RETENTION_NOTES.md` | 004 object inventory, RLS honesty note, storage-policy correction and remote-verification list. |
+- هذه نسخة عمل مستقلة داخل `PERFORMANCE-SPORTIVE-FULL-AUDIT-REPAIR`، مأخوذة من `PERFORMANCE-SPORTIVE-UPDATED-SOURCE-2026-11-25.zip`.
+- الاختبارات المحلية والبناء الإنتاجي ناجحان: 151/151 اختباراً، 45/45 فحصاً ثابتاً، 244/244 فحص Supabase، وبناء Vite ناجح.
+- التطبيق يعمل بوضع Supabase عند توفّر `VITE_SUPABASE_URL` و`VITE_SUPABASE_ANON_KEY` صالحين. في وضع العرض المحلي فقط يُستخدم `localStorage`، ويُعلَن ذلك صراحةً. لا تُكتب بيانات التطبيق محلياً في وضع Supabase.
+- المشروع الحي `dnauaplmyccplqxfjzur` مسجل كمرقّى إلى Migration `0016`، لكن هذا التدقيق **لم يتصل به ولم يعد التحقق من RLS/Auth/Storage/Edge Functions**.
+- لا يوجد `service_role` ولا أي سر في الواجهة أو الحزمة.
+- لم يتم نشر Cloudflare ولا Push إلى GitHub.
 
-## What 004 adds (additive, not executed)
+## مرجع Supabase
 
-- Four official roles (`supervisor`, `director`, `admin`, `coach`) with legacy
-  `manager` → `director` normalisation metadata.
-- Invitations with SHA-256 token hashes only, TTL, bounded resend, cancellation
-  and single-use redemption; the plaintext token is returned once by the RPC
-  and **no email delivery** exists.
-- `pending` / `active` / `rejected` memberships with fail-closed helpers and
-  **supervisor-only** approval/rejection.
-- The four-role invitation matrix (supervisor → director/admin/coach,
-  director → admin/coach, admin → coach, coach → nobody).
-- Coach remains read-only on institutional data; only Hooper and attendance
-  writes are retained, and the private notebook remains owner-only.
-- Result status (`pending` / `performed` / `exempt`) plus immutable status
-  history; pending and exempt rows are excluded from averages and denominators.
-- Program and year deletion-request archives that preserve linked history and
-  audit rows; no hard-delete policy.
-- Adult-only BMI classification (minors keep the number without a category) and
-  Hooper muscle-pain level 7 = `very severe`.
+- المرجع: `dnauaplmyccplqxfjzur`
+- الرابط: `https://dnauaplmyccplqxfjzur.supabase.co`
+- `.env.production` يحتوي على Publishable Key مخصص للواجهة، وليس Service Role. لا تُضف أي مفتاح سري إلى متغيرات `VITE_*`.
 
-## Safety properties across the preparation files
+## التشغيل محلياً
 
-- Additive with respect to historical SQL files: nothing is edited, replaced or
-  deleted on disk.
-- RLS enabled on every new table; new policies are `TO authenticated` only.
-- No `service_role` key, client or bypass anywhere in the preparation files.
-- The gated `ps_bootstrap_institution` RPC from 003 is **disabled by default**;
-  004 neither enables nor duplicates it.
-- 003 creates **seven** `storage.objects` policies, not eight: four for
-  `institution-logos` (read/insert/update/delete) and three for
-  `training-programs` (read/insert/update). There is deliberately **no programs
-  DELETE policy** — program retention is a soft archive. The earlier "eight"
-  wording in the 003 notes was incorrect and has been corrected.
-- PostgreSQL policies combine with OR, so 004 does **not** claim to narrow 003
-  SELECT policies. It adds active-member-gated policies on new tables, DML
-  fail-closed triggers and a NOT INSTALLED replacement-policy template for a
-  future reviewed migration.
+```bash
+npm ci
+npm run dev
+```
 
-## Still requires remote verification (not done)
+ثم افتح الرابط الذي يظهر في الطرفية. لبناء الإنتاج:
 
-SQL parse/execution and idempotency; catalog diffs; two-institution RLS
-isolation; coach read-only and owner-only notebook behaviour; supervisor-only
-membership review; invitation TTL/resend/cancel/single-use; result-status
-history and denominator exclusion; deletion archives and audit preservation;
-private storage access; Supabase Auth; edge headers/CORS/CSP; backup/recovery.
-A disposable staging project and explicit owner approval are required first.
+```bash
+npm run build
+npm run preview
+```
 
-## Historical decision list from 001 (partially resolved locally)
+## الأدوار الأربعة
 
-The original 001 file deliberately left these undecided. The running app and
-the approved 2026-11-22 requirements now give safe local answers for several of
-them; the SQL files remain evidence of their original state:
+| الدور | الصلاحية |
+|---|---|
+| `platform_owner` | صاحب المنصة الوحيد (`ayoubmalleh772@gmail.com`)؛ لوحة مستقلة وإدارة مؤسسات وحسابات ودعوات وتدقيق. الوصول إلى سجلات المؤسسة الخاصة صريح لكل مؤسسة. |
+| `director` | إدارة المؤسسة والسنوات التكوينية وBARÈME والبرامج وإلغاء الاختبارات الرسمية. |
+| `admin` | عمليات بيانات المؤسسة والإدخال الجماعي؛ قراءة فقط للسنوات التكوينية. |
+| `coach` | قراءة بيانات المؤسسة، مع كتابة Hooper والحضور/الغياب والحصص، ودفتر خاص يملكه وحده. |
 
-1. BMI thresholds — adults only from age 18; minors unclassified.
-2. Hooper level-7 muscle pain — `very severe`.
-3. Training-program replacement/deletion — versioned archive plus 004
-   deletion-request archive; no hard delete.
-4. Incomplete-result rules — `pending` / `exempt` excluded from denominators.
-5. Ambiguous BARÈME cells — preserved as `NULL`; no guessed endpoints.
-6. Manager vs admin — legacy `manager` metadata normalised to `director`.
+`manager` القديم يُطبَّع إلى `director`. الدور الداخلي `supervisor` يبقى Sentinel توافقياً في SQL فقط، ولا يُعرض كدور قابل للاختيار أو الدعوة.
+
+## الدعوات والعضويات
+
+- المصفوفة: Platform Owner → director/admin/coach؛ director → admin/coach؛ admin → coach؛ coach → لا يدعو أحداً.
+- الرموز تُخزَّن كتجزئة SHA-256 فقط، مع صلاحية 7 أيام، وإعادة إرسال تُدوّر الرمز، وإلغاء، واستخدام لمرة واحدة.
+- الإرسال يتم عبر Supabase Auth `inviteUserByEmail()` من Edge Function آمنة. لا يوجد SMTP خارجي مضاف من هذا المشروع.
+- حالة العضوية: `pending` أو `active` أو `rejected`. العضو المعلَّق أو المرفوض لا يحصل على أي صلاحية (fail-closed).
+- الموافقة أو الرفض من اختصاص Platform Owner وحده.
+
+## الخصوصية والكراس الخاص
+
+جدول `coach_notebook` خاص بصاحبه فقط. سياسات RLS الأربع تشترط:
+
+```sql
+owner_id = auth.uid()
+and app_private.has_permission('notebook.write', institution_id)
+```
+
+لا المدير ولا الإدارة ولا Platform Owner يقرأ محتوى دفتر مدرب آخر. هذا مطبق في قاعدة البيانات وليس في الواجهة فقط.
+
+## النتائج والاحتساب
+
+- حالة النتيجة: `pending` / `performed` / `exempt` مع سجل حالات غير قابل للتعديل.
+- النتائج المعلَّقة والمعفاة والمستبعدة لا تُحتسب كصفر ولا تدخل المقامات أو المتوسطات.
+- النتيجة الخام والمعدل المحوّل منفصلان.
+- إلغاء اختبار رسمي يحفظ النتائج التاريخية ونسخة BARÈME المرتبطة بها.
+
+## القياسات وهوبر
+
+- BMI: تصنيفات البالغين (18 سنة فأكثر) فقط؛ القاصر يحتفظ بالقيمة الرقمية بدون تصنيف.
+- Hooper: أربعة مؤشرات من 1 إلى 7؛ التوصيفات المعتمدة فقط.
+- إعادة التأهيل: بعد خمس غيابات متتالية يظهر تنبيه، ثم ينتهي بعد حصتين حضوريتين فعليتين مع بقاء السجل التاريخي.
+
+## الاحتفاظ بالبيانات
+
+- أرشفة السنوات والبرامج وإلغاء الاختبارات تحافظ على السجلات وسجل التدقيق.
+- حذف الحساب النهائي Tombstone: يبقى UUID والمراجع التاريخية، ويُحظر Auth user، وتُزال PII من profile الحي.
+- لا تُحذف بيانات المؤسسة أو الطالب أو النتائج نهائياً من الواجهة.
+
+## هيكل المشروع
+
+- `src/`: التطبيق والواجهات والمنطق المحلي.
+- `public/`: أصول PWA والشعارات الرسمية.
+- `supabase/migrations/`: الهجرات `0001–0016`.
+- `supabase/functions/`: دوال Edge الآمنة.
+- `supabase/patches/`: Patch تاريخية مستقلة عن ترقيم الهجرات.
+- `reference/`: مراجع تاريخية للقراءة فقط.
+- `scripts/verify-static.mjs`: فحص ثابت للقراءة فقط.
+- `scripts/build-supabase-package.mjs`: إعادة توليد `MASTER_SETUP.sql` من الهجرات.
+- `public/fonts/`: خطوط Cairo المستخدمة في تقارير PDF النصية.
+
+## التحقق قبل النشر
+
+```bash
+npm ci
+npm test
+npm run verify:static
+npm run test:supabase
+npm run build
+```
+
+ثم يلزم:
+
+- التحقق من `Exposed schemas` في Supabase: `public` و`app`.
+- اختبار الدخول بحساب Platform Owner.
+- اختبار RLS بمؤسستين منفصلتين.
+- اختبار الدفتر الخاص بحسابي مدربين.
+- اختبار الدعوات والبريد وEdge Functions.
+- اختبار Desktop/Mobile/RTL/PWA.
+
+## صاحب المنصة
+
+الدور العام الوحيد هو `platform_owner`، ومربوط حصرياً بالحساب `ayoubmalleh772@gmail.com` ومعرّف الملف الشخصي `beb2a281-9927-4de3-a791-5d734efe84c4`. تفاصيل الترحيل في `PLATFORM_OWNER_RELEASE_NOTES_2026-11-25.md`، وحالة البناء في `FINAL_BUILD_STATUS.md`.
+
+## مراجع الحالة الحالية
+
+- `FULL_AUDIT_REPORT.md` — التدقيق الشامل.
+- `REPAIRS_LOG.md` — الإصلاحات.
+- `TEST_RESULTS.md` — نتائج الاختبارات.
+- `REMAINING_ISSUES.md` — النواقص.
+- `SUPABASE_PENDING_CHANGES.md` — تغييرات Supabase المقترحة.
+- `FINAL_BUILD_STATUS.md` — حالة البناء والجاهزية.
