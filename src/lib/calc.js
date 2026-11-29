@@ -440,6 +440,45 @@ export function bmiClassification(bmiInput, ageOrBirthDate) {
   return 'obesity_iii'
 }
 
+/**
+ * Direct comparison between the last and previous BMI measurements.
+ * Returns neutral variation data; no medical diagnosis.
+ */
+export function compareBmiMeasurements(latest, previous) {
+  const currentBmi = parseNumber(latest?.bmi)
+  const previousBmi = parseNumber(previous?.bmi)
+  if (currentBmi === null || currentBmi <= 0) {
+    return { status: 'insufficient', currentBmi: null, previousBmi: previousBmi > 0 ? previousBmi : null }
+  }
+  if (!previous || previousBmi === null || previousBmi <= 0) {
+    return {
+      status: 'first',
+      currentBmi,
+      previousBmi: null,
+      diff: null,
+      percent: null,
+      variation: 'first'
+    }
+  }
+  const diff = round(currentBmi - previousBmi, 2)
+  const percent = previousBmi === 0 ? null : round(((currentBmi - previousBmi) / previousBmi) * 100, 2)
+  const variation = diff > 0 ? 'increase' : diff < 0 ? 'decrease' : 'stable'
+  return {
+    status: 'ok',
+    currentBmi,
+    previousBmi,
+    diff,
+    percent,
+    variation,
+    latestDate: latest?.date || null,
+    previousDate: previous?.date || null,
+    latestWeightKg: parseNumber(latest?.weightKg),
+    previousWeightKg: parseNumber(previous?.weightKg),
+    latestHeightCm: parseNumber(latest?.heightCm),
+    previousHeightCm: parseNumber(previous?.heightCm)
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Averages
 // ---------------------------------------------------------------------------
@@ -587,16 +626,31 @@ export function groupPerformance(rows) {
 // Attendance / rehabilitation
 // ---------------------------------------------------------------------------
 
+const QUALIFYING_ABSENCE_REASONS = new Set(['permission', 'duty', 'maladie', 'exempt', 'ordinary'])
+
+/**
+ * Any recorded absence with a validated reason is qualifying for rehabilitation.
+ * Owner decision (2026-11-27): permission, duty, maladie, exempt all qualify.
+ * Legacy 'ordinary' remains qualifying for historical compatibility only; it is
+ * not selectable for new entries.
+ */
+export function isQualifyingAbsence(record) {
+  if (!record || record.status !== 'absent') return false
+  const reason = record.absenceReason || record.absence_reason || 'ordinary'
+  return QUALIFYING_ABSENCE_REASONS.has(reason)
+}
+
 /**
  * Walk a student's attendance history in date order and compute the
- * consecutive-absence streak plus the rehabilitation marker.
+ * consecutive qualifying-absence streak plus the rehabilitation marker.
  *
- * Rule (owner): after 5+ consecutive absences, when the student attends again
- * the coach is notified. The marker stays visible for the next two ACTUAL
- * attended sessions — never calendar days.
+ * Rule (owner): after 5+ consecutive qualifying absences (permission, duty,
+ * maladie, exempt; legacy ordinary also qualifies for history), when the student
+ * attends again the coach is notified. The marker stays visible for the next
+ * two ACTUAL attended sessions — never calendar days.
  *
- * @param {Array<{date:string, status:'present'|'absent'|'late'}>} records
- * @returns {{consecutiveAbsences:number, markerSessionsLeft:number, triggeredAt:string|null, absentDates:string[]}}
+ * @param {Array<{date:string, status:'present'|'absent'|'late', absenceReason?:string}>} records
+ * @returns {{consecutiveAbsences:number, markerSessionsLeft:number, triggeredAt:string|null}}
  */
 export function rehabilitationState(records) {
   const sorted = [...(records || [])].sort((a, b) => String(a.date).localeCompare(String(b.date)))
@@ -606,7 +660,8 @@ export function rehabilitationState(records) {
 
   for (const record of sorted) {
     if (record.status === 'absent') {
-      streak += 1
+      if (isQualifyingAbsence(record)) streak += 1
+      else streak = 0
       continue
     }
     if (record.status === 'present' || record.status === 'late') {

@@ -6,13 +6,18 @@
 import { can, canAccessInstitution } from './permissions.js'
 import {
   ALL_TEST_KEYS,
+  ageFromBirthDate,
+  bmiClassification,
+  compareBmiMeasurements,
   formatScore,
   groupPerformance,
   marksForScale,
+  parseNumber,
   performanceFromResults,
+  round,
   TEST_KEYS
 } from './calc.js'
-import { buildAnnualComparison, comparisonEntityLabel, resultMetrics } from './analysis.js'
+import { buildAnnualComparison, comparisonEntityLabel, computeCollectiveBmiStats, resultMetrics } from './analysis.js'
 import {
   activeTestsFor,
   cancelledTestsFor,
@@ -24,6 +29,9 @@ import {
   studentSummary
 } from './db.js'
 import { makeT } from './i18n.js'
+import { EXPORT_SECTION } from './export/constants.js'
+import { buildExportFilename } from './export/filename.js'
+import { downloadExport } from './export/service.js'
 import {
   buildCsv,
   buildDocx,
@@ -70,10 +78,11 @@ export function statusLabel(status, lang) {
 export function reasonLabel(reason, lang) {
   const t = makeT(lang)
   const map = {
-    ordinary: 'attendance.absenceOrdinary',
     permission: 'attendance.absencePermission',
+    duty: 'attendance.absenceDuty',
+    maladie: 'attendance.absenceMaladie',
     exempt: 'attendance.absenceExempt',
-    duty: 'attendance.absenceDuty'
+    ordinary: 'attendance.absenceOrdinary'
   }
   return reason ? t(map[reason] || 'common.none') : '—'
 }
@@ -890,14 +899,26 @@ export async function exportStudentXlsx(db, student, lang, options = {}) {
   assertExport(options.actor, student && student.institutionId, options.override)
   assertStudentsInScope([student], student.institutionId)
   const report = buildStudentReport(db, student, lang, options)
-  return downloadXlsx(studentXlsxSheets(report), `eleve-${safeFile(student.code)}-${report.generatedAt.slice(0, 10)}.xlsx`)
+  return downloadXlsx(studentXlsxSheets(report), buildExportFilename({
+    section: EXPORT_SECTION.student,
+    data: student.code || 'STUDENT',
+    institution: report.institution,
+    date: report.generatedAt.slice(0, 10),
+    format: 'xlsx'
+  }))
 }
 
 export async function exportStudentDocx(db, student, lang, options = {}) {
   assertExport(options.actor, student && student.institutionId, options.override)
   assertStudentsInScope([student], student.institutionId)
   const report = buildStudentReport(db, student, lang, options)
-  return downloadDocx(studentDocx(report), `eleve-${safeFile(student.code)}-${report.generatedAt.slice(0, 10)}.docx`)
+  return downloadDocx(studentDocx(report), buildExportFilename({
+    section: EXPORT_SECTION.student,
+    data: student.code || 'STUDENT',
+    institution: report.institution,
+    date: report.generatedAt.slice(0, 10),
+    format: 'docx'
+  }))
 }
 
 export async function exportStudentPdf(db, student, lang, options = {}) {
@@ -905,7 +926,13 @@ export async function exportStudentPdf(db, student, lang, options = {}) {
   assertStudentsInScope([student], student.institutionId)
   const report = buildStudentReport(db, student, lang, options)
   const doc = studentDocx(report)
-  return downloadPdfDoc(doc, `eleve-${safeFile(student.code)}-${report.generatedAt.slice(0, 10)}.pdf`, report.lang, options)
+  return downloadPdfDoc(doc, buildExportFilename({
+    section: EXPORT_SECTION.student,
+    data: student.code || 'STUDENT',
+    institution: report.institution,
+    date: report.generatedAt.slice(0, 10),
+    format: 'pdf'
+  }), report.lang, options)
 }
 
 export function exportStudentCsv(db, student, lang, options = {}) {
@@ -924,7 +951,13 @@ export function exportStudentCsv(db, student, lang, options = {}) {
     [t('common.date'), t('nav.tests'), t('students.rawResult'), t('students.assignedScore'), t('results.mark'), t('results.barmeVersion')],
     ...report.results.map(result => [result.date, result.test, result.raw, result.score, result.mark ?? '—', result.barmeLabel])
   ]
-  return downloadCsv(rows, `eleve-${safeFile(student.code)}.csv`)
+  return downloadCsv(rows, buildExportFilename({
+    section: EXPORT_SECTION.student,
+    data: student.code || 'STUDENT',
+    institution: report.institution,
+    date: report.generatedAt.slice(0, 10),
+    format: 'csv'
+  }))
 }
 
 function groupExportScope(students, options) {
@@ -938,20 +971,38 @@ function groupExportScope(students, options) {
 export async function exportGroupXlsx(db, students, lang, options = {}) {
   groupExportScope(students, options)
   const report = buildGroupReport(db, students, lang, options)
-  return downloadXlsx(groupXlsxSheets(report), `groupe-${report.generatedAt.slice(0, 10)}.xlsx`)
+  return downloadXlsx(groupXlsxSheets(report), buildExportFilename({
+    section: EXPORT_SECTION.groupReport,
+    data: 'GROUP',
+    institution: report.institution || '',
+    date: report.generatedAt.slice(0, 10),
+    format: 'xlsx'
+  }))
 }
 
 export async function exportGroupDocx(db, students, lang, options = {}) {
   groupExportScope(students, options)
   const report = buildGroupReport(db, students, lang, options)
-  return downloadDocx(groupDocx(report), `groupe-${report.generatedAt.slice(0, 10)}.docx`)
+  return downloadDocx(groupDocx(report), buildExportFilename({
+    section: EXPORT_SECTION.groupReport,
+    data: 'GROUP',
+    institution: report.institution || '',
+    date: report.generatedAt.slice(0, 10),
+    format: 'docx'
+  }))
 }
 
 export async function exportGroupPdf(db, students, lang, options = {}) {
   groupExportScope(students, options)
   const report = buildGroupReport(db, students, lang, options)
   const doc = groupDocx(report)
-  return downloadPdfDoc(doc, `groupe-${report.generatedAt.slice(0, 10)}.pdf`, report.lang, options)
+  return downloadPdfDoc(doc, buildExportFilename({
+    section: EXPORT_SECTION.groupReport,
+    data: 'GROUP',
+    institution: report.institution || '',
+    date: report.generatedAt.slice(0, 10),
+    format: 'pdf'
+  }), report.lang, options)
 }
 
 export function exportGroupCsv(db, students, lang, options = {}) {
@@ -974,7 +1025,13 @@ export function exportGroupCsv(db, students, lang, options = {}) {
     ['denominator', report.group.denominator],
     [t('reports.legacyUnknownYear'), report.legacyUnknownYearCount]
   ]
-  return downloadCsv(rows, `groupe-${report.generatedAt.slice(0, 10)}.csv`)
+  return downloadCsv(rows, buildExportFilename({
+    section: EXPORT_SECTION.groupReport,
+    data: 'GROUP',
+    institution: report.institution || '',
+    date: report.generatedAt.slice(0, 10),
+    format: 'csv'
+  }))
 }
 
 function institutionExportReport(db, institutionId, lang, options) {
@@ -984,18 +1041,36 @@ function institutionExportReport(db, institutionId, lang, options) {
 
 export async function exportInstitutionXlsx(db, institutionId, lang, options = {}) {
   const report = institutionExportReport(db, institutionId, lang, options)
-  return downloadXlsx(institutionXlsxSheets(report), `institution-${safeFile(institutionId)}-${report.generatedAt.slice(0, 10)}.xlsx`)
+  return downloadXlsx(institutionXlsxSheets(report), buildExportFilename({
+    section: EXPORT_SECTION.institutionReport,
+    data: 'INSTITUTION',
+    institution: report.institution,
+    date: report.generatedAt.slice(0, 10),
+    format: 'xlsx'
+  }))
 }
 
 export async function exportInstitutionDocx(db, institutionId, lang, options = {}) {
   const report = institutionExportReport(db, institutionId, lang, options)
-  return downloadDocx(institutionDocx(report), `institution-${safeFile(institutionId)}-${report.generatedAt.slice(0, 10)}.docx`)
+  return downloadDocx(institutionDocx(report), buildExportFilename({
+    section: EXPORT_SECTION.institutionReport,
+    data: 'INSTITUTION',
+    institution: report.institution,
+    date: report.generatedAt.slice(0, 10),
+    format: 'docx'
+  }))
 }
 
 export async function exportInstitutionPdf(db, institutionId, lang, options = {}) {
   const report = institutionExportReport(db, institutionId, lang, options)
   const doc = institutionDocx(report)
-  return downloadPdfDoc(doc, `institution-${safeFile(institutionId)}-${report.generatedAt.slice(0, 10)}.pdf`, report.lang, options)
+  return downloadPdfDoc(doc, buildExportFilename({
+    section: EXPORT_SECTION.institutionReport,
+    data: 'INSTITUTION',
+    institution: report.institution,
+    date: report.generatedAt.slice(0, 10),
+    format: 'pdf'
+  }), report.lang, options)
 }
 
 export function exportInstitutionCsv(db, institutionId, lang, options = {}) {
@@ -1022,7 +1097,13 @@ export function exportInstitutionCsv(db, institutionId, lang, options = {}) {
       card.performance.complete === true ? t('common.no') : t('common.yes')
     ])
   ]
-  return downloadCsv(rows, `institution-${safeFile(institutionId)}.csv`)
+  return downloadCsv(rows, buildExportFilename({
+    section: EXPORT_SECTION.institutionReport,
+    data: 'INSTITUTION',
+    institution: report.institution,
+    date: report.generatedAt.slice(0, 10),
+    format: 'csv'
+  }))
 }
 
 /**
@@ -1111,6 +1192,29 @@ export async function exportResultsXlsx(db, options = {}) {
 export function exportResultsCsv(db, options = {}) {
   const built = buildResultsExport(db, options)
   return downloadCsv([built.headers, ...built.rows], built.filename.replace(/\.xlsx$/i, '.csv'))
+}
+
+export async function exportResultsPdf(db, options = {}) {
+  const built = buildResultsExport(db, options)
+  return downloadPdf({
+    title: built.title,
+    subtitle: built.subtitle || '',
+    blocks: [{ type: 'table', headers: built.headers, rows: built.rows }],
+    lang: options.lang,
+    rtl: String(options.lang || '').toLowerCase() === 'ar',
+    landscape: true
+  }, built.filename.replace(/\.xlsx$/i, '.pdf'))
+}
+
+export async function exportResultsDocx(db, options = {}) {
+  const built = buildResultsExport(db, options)
+  return downloadDocx({
+    title: built.title,
+    subtitle: built.subtitle || '',
+    blocks: [{ type: 'table', headers: built.headers, rows: built.rows }],
+    rtl: String(options.lang || '').toLowerCase() === 'ar',
+    landscape: true
+  }, built.filename.replace(/\.xlsx$/i, '.docx'))
 }
 
 /**
@@ -1219,6 +1323,29 @@ export function exportComparisonCsv(db, options = {}) {
   return downloadCsv([built.headers, ...built.rows], built.filename.replace(/\.xlsx$/i, '.csv'))
 }
 
+export async function exportComparisonPdf(db, options = {}) {
+  const built = buildComparisonExport(db, options)
+  return downloadPdf({
+    title: built.title,
+    subtitle: built.subtitle || '',
+    blocks: [{ type: 'table', headers: built.headers, rows: built.rows }],
+    lang: options.lang,
+    rtl: String(options.lang || '').toLowerCase() === 'ar',
+    landscape: true
+  }, built.filename.replace(/\.xlsx$/i, '.pdf'))
+}
+
+export async function exportComparisonDocx(db, options = {}) {
+  const built = buildComparisonExport(db, options)
+  return downloadDocx({
+    title: built.title,
+    subtitle: built.subtitle || '',
+    blocks: [{ type: 'table', headers: built.headers, rows: built.rows }],
+    rtl: String(options.lang || '').toLowerCase() === 'ar',
+    landscape: true
+  }, built.filename.replace(/\.xlsx$/i, '.docx'))
+}
+
 function todayFileStamp() {
   return new Date().toISOString().slice(0, 10)
 }
@@ -1239,6 +1366,186 @@ export function sur20TemplateCsv(scale = 'integer') {
     ...marks.map(mark => [mark, '', '', '', ''])
   ])
 }
+
+// ---------------------------------------------------------------------------
+// BMI / IMC independent export
+// ---------------------------------------------------------------------------
+
+function bmiCategoryLabel(key, lang) {
+  const t = makeT(lang)
+  return key ? t(`bmi.${key}`) : '—'
+}
+
+export function buildBmiExport(db, lang, options = {}) {
+  const t = makeT(lang)
+  const institutionId = options.institutionId || options.actor?.institutionId || null
+  assertExport(options.actor, institutionId, options.override)
+  const sectionId = options.sectionId || null
+  const trainingYearId = options.trainingYearId || null
+  const unknownYear = options.unknownYear || 'exclude'
+  const students = listStudents(db, institutionId, { sectionId, status: 'all' }).filter(s => s.status !== 'archived')
+  assertStudentsInScope(students, institutionId)
+  const sections = (db.sections || []).filter(s => s.institutionId === institutionId && (!sectionId || s.id === sectionId))
+  const sectionByIdMap = new Map((db.sections || []).map(s => [s.id, s]))
+  const inst = (db.institutions || []).find(i => i.id === institutionId)
+
+  const individualRows = []
+  for (const student of students) {
+    const measurements = (db.measurements || [])
+      .filter(m => m.studentId === student.id && m.institutionId === institutionId)
+      .filter(m => {
+        if (!trainingYearId) return true
+        if (!m.trainingYearId) return unknownYear === 'include'
+        return m.trainingYearId === trainingYearId
+      })
+      .sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.id || '').localeCompare(String(b.id || '')))
+    let prev = null
+    for (const m of measurements) {
+      const bmi = parseNumber(m.bmi)
+      const age = ageFromBirthDate(student.birthDate, m.date)
+      const cls = (age !== null && age >= 18) ? bmiClassification(bmi, age) : null
+      const cmp = compareBmiMeasurements(m, prev)
+      individualRows.push({
+        code: student.code || '',
+        name: studentName(student, lang),
+        section: sectionName(sectionByIdMap.get(student.sectionId), lang),
+        date: m.date || '',
+        weightKg: m.weightKg ?? '',
+        heightCm: m.heightCm ?? '',
+        age: age ?? '',
+        bmi: bmi ?? '',
+        classification: cls ? bmiCategoryLabel(cls, lang) : (age !== null && age < 18 ? t('bmi.minor') : (age === null ? t('bmi.ageUnknown') : '')),
+        previousBmi: cmp.previousBmi ?? '',
+        diff: cmp.diff ?? '',
+        percent: cmp.percent === null || cmp.percent === undefined ? '' : cmp.percent
+      })
+      prev = m
+    }
+  }
+
+  const collective = computeCollectiveBmiStats(db, institutionId, { sectionId, trainingYearId, unknownYear })
+  const collectiveRows = collective.sections.map(sec => ({
+    name: sectionName(sec.section, lang),
+    totalStudents: sec.totalStudents,
+    validCount: sec.validCount,
+    missingCount: sec.missingCount,
+    adultAvg: sec.adultAvg ?? '',
+    adultMin: sec.adultMin ?? '',
+    adultMax: sec.adultMax ?? '',
+    adultCount: sec.adultCount,
+    minorCount: sec.minorCount,
+    distribution: sec.adultDistribution
+  }))
+  const institutionRow = {
+    name: institutionName(inst, lang),
+    totalStudents: collective.institution.totalStudents,
+    validCount: collective.institution.validCount,
+    missingCount: collective.institution.missingCount,
+    adultAvg: collective.institution.adultAvg ?? '',
+    adultMin: collective.institution.adultMin ?? '',
+    adultMax: collective.institution.adultMax ?? '',
+    adultCount: collective.institution.adultCount,
+    minorCount: collective.institution.minorCount,
+    distribution: collective.institution.adultDistribution,
+    sectionCount: collective.institution.sectionCount || sections.length
+  }
+  return { generatedAt: new Date().toISOString(), lang, institution: institutionName(inst, lang), institutionId, sectionId, trainingYearId, referenceRule: t('bmi.referencePeriod'), individualRows, collectiveRows, institutionRow }
+}
+
+function bmiIndividualHeaders(t) {
+  return [t('students.studentCode'), t('common.name'), t('common.section'), t('common.date'), t('measurements.weight'), t('measurements.height'), 'Age', 'BMI', t('measurements.bmiClassification'), t('measurements.previousBmi'), t('measurements.absoluteDiff'), t('measurements.percentChange')]
+}
+function bmiCollectiveHeaders(t) {
+  return [t('common.section'), t('bmi.totalStudents'), t('bmi.validMeasures'), t('bmi.missingMeasures'), t('bmi.adultAvg'), t('bmi.adultMin'), t('bmi.adultMax'), t('bmi.adultCount'), t('bmi.minorCount'), t('bmi.underweight'), t('bmi.normal'), t('bmi.overweight'), t('bmi.obesity_i'), t('bmi.obesity_ii'), t('bmi.obesity_iii')]
+}
+function bmiCollectiveRow(r) {
+  const d = r.distribution || {}
+  return [r.name, r.totalStudents, r.validCount, r.missingCount, r.adultAvg, r.adultMin, r.adultMax, r.adultCount, r.minorCount, d.underweight ?? 0, d.normal ?? 0, d.overweight ?? 0, d.obesity_i ?? 0, d.obesity_ii ?? 0, d.obesity_iii ?? 0]
+}
+
+function bmiIndividualColumns(t) {
+  return bmiIndividualHeaders(t).map((label, index) => ({
+    key: `column_${index + 1}`,
+    label,
+    width: index === 1 ? 28 : (index === 2 ? 20 : 16)
+  }))
+}
+
+function bmiCollectiveColumns(t) {
+  return bmiCollectiveHeaders(t).map((label, index) => ({
+    key: `column_${index + 1}`,
+    label,
+    width: index === 0 ? 26 : 16
+  }))
+}
+
+/**
+ * Central BMI export definition. Individual measurements and collective
+ * adult-only statistics stay in the same file/source as before; only the
+ * format handlers and filename are centralized.
+ */
+export function bmiExportDefinition(report) {
+  const t = makeT(report.lang)
+  const individualRows = report.individualRows.map(row => [
+    row.code, row.name, row.section, row.date, row.weightKg, row.heightCm,
+    row.age, row.bmi, row.classification, row.previousBmi, row.diff,
+    row.percent === '' ? '' : `${row.percent}%`
+  ])
+  const collectiveRows = [
+    ...report.collectiveRows.map(bmiCollectiveRow),
+    bmiCollectiveRow(report.institutionRow)
+  ]
+  return {
+    section: EXPORT_SECTION.bmi,
+    data: 'ANALYSIS',
+    title: t('bmi.exportTitle'),
+    subtitle: report.institution,
+    lang: report.lang,
+    rtl: report.lang === 'ar',
+    generatedAt: report.generatedAt,
+    sectionLabel: t('bmi.exportTitle'),
+    filename: { institution: report.institution, date: report.generatedAt.slice(0, 10) },
+    metadata: {
+      institution: report.institution,
+      filters: [report.referenceRule],
+      units: `${t('measurements.weight')} · ${t('measurements.height')} · ${t('measurements.bmi')}`
+    },
+    landscape: true,
+    tables: [
+      {
+        name: t('bmi.exportIndividual'),
+        columns: bmiIndividualColumns(t),
+        rows: individualRows
+      },
+      {
+        name: t('bmi.exportCollective'),
+        columns: bmiCollectiveColumns(t),
+        rows: collectiveRows
+      }
+    ]
+  }
+}
+
+export async function exportBmiXlsx(db, lang, options = {}) {
+  const report = buildBmiExport(db, lang, options)
+  return downloadExport(bmiExportDefinition(report), 'xlsx')
+}
+
+export function exportBmiCsv(db, lang, options = {}) {
+  const report = buildBmiExport(db, lang, options)
+  return downloadExport(bmiExportDefinition(report), 'csv')
+}
+
+export async function exportBmiDocx(db, lang, options = {}) {
+  const report = buildBmiExport(db, lang, options)
+  return downloadExport(bmiExportDefinition(report), 'docx')
+}
+
+export async function exportBmiPdf(db, lang, options = {}) {
+  const report = buildBmiExport(db, lang, options)
+  return downloadExport(bmiExportDefinition(report), 'pdf')
+}
+
 
 export {
   buildXlsx,

@@ -1,8 +1,10 @@
 import React, { useMemo, useState } from 'react'
 import { Plus, Ruler } from 'lucide-react'
 import { useApp } from '../context/AppContext.jsx'
-import { ageFromBirthDate, bmiClassification, computeBmi, todayISO } from '../lib/calc.js'
+import { ageFromBirthDate, bmiClassification, compareBmiMeasurements, computeBmi, todayISO } from '../lib/calc.js'
 import { addMeasurement, listStudents, studentName, studentSummary } from '../lib/db.js'
+import { downloadExport, measurementsExportDefinition } from '../lib/export/index.js'
+import ExportMenu from '../components/ExportMenu.jsx'
 import { LineChart } from '../components/charts.jsx'
 import {
   Badge, Button, Card, Empty, Field, InlineNote, Input, PageHeader, Select, Stat
@@ -22,7 +24,7 @@ function bmiLabel(bmi, student, t) {
 }
 
 export default function MeasurementsPage() {
-  const { db, institutionId, lang, t, mutate, toast, canDo } = useApp()
+  const { db, institutionId, lang, t, mutate, toast, canDo, user, institutionOverride, selectedYearId } = useApp()
   const students = listStudents(db, institutionId)
   const [studentId, setStudentId] = useState(students[0]?.id || '')
   const [form, setForm] = useState({ date: todayISO(), weightKg: '', heightCm: '' })
@@ -43,6 +45,8 @@ export default function MeasurementsPage() {
   }, [summary, t])
 
   const latest = summary && summary.measurements.length ? summary.measurements[0] : null
+  const previous = summary && summary.measurements.length > 1 ? summary.measurements[1] : null
+  const bmiComparison = latest ? compareBmiMeasurements(latest, previous) : { status: 'insufficient' }
 
   const save = async event => {
     event.preventDefault()
@@ -59,6 +63,23 @@ export default function MeasurementsPage() {
     } else {
       toast(t('measurements.invalid'), 'error')
     }
+  }
+
+  const exportMeasurements = async (format) => {
+    const institution = (db.institutions || []).find(i => i.id === institutionId)
+    const year = (db.trainingYears || []).find(y => y.id === selectedYearId)
+    const section = (db.sections || []).find(s => s.id === (student?.sectionId || ''))
+    const def = measurementsExportDefinition({
+      db,
+      students: student ? [student] : students,
+      lang,
+      institution: institution ? (lang === 'ar' ? institution.nameAr : institution.nameFr) : '',
+      year: year?.label || '',
+      sectionId: student?.sectionId || null,
+      trainingYearId: selectedYearId || null,
+      filters: student ? [`${t('common.student')}: ${studentName(student, lang)}`] : []
+    })
+    await downloadExport(def, format)
   }
 
   return (
@@ -143,10 +164,58 @@ export default function MeasurementsPage() {
         </Card>
       </div>
 
+      <Card title={t('measurements.bmiComparison')}>
+        {!latest ? <Empty text={t('measurements.insufficientData')} icon={Ruler} /> : bmiComparison.status === 'first' ? (
+          <div className="inline-summary">
+            <Badge tone="neutral">{t('measurements.firstMeasure')}</Badge>
+            <span>{t('measurements.currentBmi')}: <strong>{latest.bmi ?? '—'}</strong></span>
+            <span>{t('common.date')}: {latest.date}</span>
+          </div>
+        ) : (
+          <div className="bmi-comparison-grid">
+            <div className="bmi-comparison-col">
+              <div className="muted small">{t('measurements.previousMeasure')}</div>
+              <div><strong>{t('common.date')}:</strong> {previous?.date || '—'}</div>
+              <div><strong>{t('measurements.weight')}:</strong> {previous?.weightKg ?? '—'}</div>
+              <div><strong>{t('measurements.height')}:</strong> {previous?.heightCm ?? '—'}</div>
+              <div><strong>{t('measurements.previousBmi')}:</strong> {bmiComparison.previousBmi ?? '—'}</div>
+            </div>
+            <div className="bmi-comparison-col">
+              <div className="muted small">{t('measurements.lastMeasure')}</div>
+              <div><strong>{t('common.date')}:</strong> {latest?.date || '—'}</div>
+              <div><strong>{t('measurements.weight')}:</strong> {latest?.weightKg ?? '—'}</div>
+              <div><strong>{t('measurements.height')}:</strong> {latest?.heightCm ?? '—'}</div>
+              <div><strong>{t('measurements.currentBmi')}:</strong> {bmiComparison.currentBmi ?? '—'}</div>
+            </div>
+            <div className="bmi-comparison-col">
+              <div className="muted small">{t('measurements.variation')}</div>
+              <div><strong>{t('measurements.absoluteDiff')}:</strong> {bmiComparison.diff > 0 ? '+' : ''}{bmiComparison.diff ?? '—'}</div>
+              <div><strong>{t('measurements.percentChange')}:</strong> {bmiComparison.percent === null ? t('measurements.notAvailable') : `${bmiComparison.percent > 0 ? '+' : ''}${bmiComparison.percent}%`}</div>
+              <div>
+                <Badge tone={bmiComparison.variation === 'stable' ? 'neutral' : 'info'}>
+                  {t(`measurements.${bmiComparison.variation}`)}
+                </Badge>
+              </div>
+            </div>
+          </div>
+        )}
+      </Card>
+
       <div className="grid-2">
         <Card title={t('measurements.trend')}><LineChart series={series.weight} emptyLabel={t('reports.noCharts')} /></Card>
         <Card title={t('measurements.bmi')}><LineChart series={series.bmi} emptyLabel={t('reports.noCharts')} /></Card>
       </div>
+
+      <Card title={t('export.measurements')} subtitle={t('export.hint.measurements')}>
+        {canDo('reports.export') ? (
+          <ExportMenu
+            formats={['xlsx', 'csv', 'pdf', 'docx']}
+            onExport={exportMeasurements}
+            disabled={!student && students.length === 0}
+            disabledReason={!student && students.length === 0 ? t('common.noData') : ''}
+          />
+        ) : <p className="muted small">{t('tests.viewOnly')}</p>}
+      </Card>
     </div>
   )
 }

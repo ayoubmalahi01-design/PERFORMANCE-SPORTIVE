@@ -1,18 +1,22 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import {
-  AlertTriangle, BarChart3, Gauge, ShieldCheck, TrendingUp, Users
+  AlertTriangle, BarChart3, Gauge, Layers, ShieldCheck, TrendingUp, User, Users
 } from 'lucide-react'
 import { useApp } from '../context/AppContext.jsx'
 import { formatScore } from '../lib/calc.js'
-import { listTrainingYears, sectionName, studentName } from '../lib/db.js'
-import { buildTestAnalysis } from '../lib/analysis.js'
-import { testLabel } from '../lib/reports.js'
+import { institutionName, listStudents, listTrainingYears, sectionName, studentName, studentSummary } from '../lib/db.js'
+import { buildTestAnalysis, computeCollectiveBmiStats, compareTestResults } from '../lib/analysis.js'
+import { exportBmiCsv, exportBmiDocx, exportBmiPdf, exportBmiXlsx, testLabel } from '../lib/reports.js'
 import { BarChart } from '../components/charts.jsx'
+import { analysisExportDefinition, downloadExport, individualAnalysisExportDefinition } from '../lib/export/index.js'
+import ExportMenu from '../components/ExportMenu.jsx'
 import {
-  Badge, Card, Empty, Field, InlineNote, PageHeader, Select, Stat
+  Badge, Button, Card, Empty, Field, InlineNote, PageHeader, Select, Stat, Tabs
 } from '../components/ui.jsx'
+import ComparisonPage from './ComparisonPage.jsx'
 
 const TEST_KEYS = ['hold', 'forearm', 'abs', 'navette']
+const SECTIONS = ['general', 'individual', 'collective', 'comparison']
 
 const MISSING_LABEL_KEYS = {
   no_result: 'analysis.missing.no_result',
@@ -26,8 +30,8 @@ function missingLabel(reason, t) {
   return t(MISSING_LABEL_KEYS[reason] || 'analysis.missing.unknown')
 }
 
-export default function AnalysisPage() {
-  const { db, institutionId, lang, t, selectedYearId, setSelectedYearId } = useApp()
+function GeneralAnalysis() {
+  const { db, institutionId, lang, t, selectedYearId, setSelectedYearId, canDo } = useApp()
   const years = useMemo(
     () => listTrainingYears(db, institutionId, { includeArchived: false }),
     [db, institutionId]
@@ -36,20 +40,21 @@ export default function AnalysisPage() {
     () => (db.sections || []).filter(section => section.institutionId === institutionId),
     [db, institutionId]
   )
-  const definitions = useMemo(
+  const tests = useMemo(
     () => (db.tests || []).filter(test => test.institutionId === institutionId),
     [db, institutionId]
   )
 
-  const [yearId, setYearId] = useState(
-    selectedYearId || years.find(year => year.status === 'active')?.id || years[0]?.id || ''
-  )
-  const [sectionId, setSectionId] = useState('')
   const [testKey, setTestKey] = useState('hold')
+  const [yearId, setYearId] = useState(selectedYearId || years.find(year => year.status === 'active')?.id || years[0]?.id || '')
+  const [sectionId, setSectionId] = useState('')
 
-  const effectiveYearId = years.some(year => year.id === yearId)
-    ? yearId
-    : (years.find(year => year.status === 'active')?.id || years[0]?.id || '')
+  const effectiveYearId = years.some(year => year.id === yearId) ? yearId : (years[0]?.id || '')
+
+  const changeYear = nextId => {
+    setYearId(nextId)
+    setSelectedYearId(nextId)
+  }
 
   const analysis = useMemo(() => buildTestAnalysis(db, institutionId, {
     testKey,
@@ -57,49 +62,57 @@ export default function AnalysisPage() {
     sectionId: sectionId || null
   }), [db, institutionId, testKey, effectiveYearId, sectionId])
 
-  const definition = definitions.find(item => item.key === testKey) || analysis.definition
-  const missingCounts = useMemo(() => {
-    const counts = new Map()
-    for (const row of analysis.rows) {
-      if (!row.missingReason) continue
-      counts.set(row.missingReason, (counts.get(row.missingReason) || 0) + 1)
-    }
-    return [...counts.entries()].sort((a, b) => b[1] - a[1])
-  }, [analysis.rows])
-
-  const distributionData = analysis.summary.distribution.map(bucket => ({
-    label: bucket.key,
+  const distributionData = (analysis.summary?.distribution || []).map(bucket => ({
+    label: bucket.label,
     value: bucket.count
-  }))
-  const sectionData = analysis.sections.map(entry => ({
-    label: sectionName(entry.section, lang),
-    value: entry.summary.averageScore
   }))
 
   const isNavette = testKey === 'navette'
-  const showsReps = analysis.summary.averageRepsPerSecond !== null
-  const directionLabel = analysis.direction === 'lower'
-    ? t('analysis.directionLower')
-    : t('analysis.directionHigher')
-  const unitLabel = analysis.summary.rawUnit || (definition?.unitByGender
-    ? `${definition.unitByGender.male} / ${definition.unitByGender.female}`
-    : definition?.canonicalUnit || '')
+  const showsReps = ['hold', 'forearm', 'abs'].includes(testKey)
+
+  if (tests.length === 0 || years.length === 0) {
+    return <Empty text={t('analysis.noStudents')} icon={BarChart3} />
+  }
+
+  const sectionData = (analysis.sections || []).map(entry => ({
+    label: sectionName(entry.section, lang),
+    value: entry.summary?.averageScore ?? 0
+  }))
+
+  const scoredCount = analysis.summary.withResult
+  const averageRawLabel = analysis.summary.mixedUnits
+    ? t('analysis.mixedUnits')
+    : `${formatScore(analysis.summary.averageRaw)} ${analysis.summary.rawUnit || ''}`
+  const institutionLabel = institutionName((db.institutions || []).find(item => item.id === institutionId), lang)
+  const yearLabel = years.find(year => year.id === effectiveYearId)?.label || ''
+  const sectionLabel = sectionName(sections.find(section => section.id === sectionId), lang)
+  const exportFilters = [
+    sectionLabel ? `${t('common.section')}: ${sectionLabel}` : '',
+    yearLabel ? `${t('years.label')}: ${yearLabel}` : ''
+  ].filter(Boolean)
+  const exportGeneral = async format => {
+    const def = analysisExportDefinition({
+      analysis,
+      sections,
+      lang,
+      institution: institutionLabel,
+      year: yearLabel,
+      filters: exportFilters
+    })
+    await downloadExport(def, format)
+  }
 
   return (
-    <div className="page">
-      <PageHeader
-        title={t('analysis.title')}
-        subtitle={t('analysis.subtitle')}
-        actions={<Badge tone="info"><BarChart3 size={14} /> {t('analysis.readOnly')}</Badge>}
-      />
-
+    <>
       <Card>
         <div className="toolbar">
+          <Field label={t('nav.tests')}>
+            <Select value={testKey} onChange={event => setTestKey(event.target.value)}>
+              {TEST_KEYS.map(key => <option key={key} value={key}>{testLabel(key, lang)}</option>)}
+            </Select>
+          </Field>
           <Field label={t('years.label')}>
-            <Select value={effectiveYearId} onChange={event => {
-              setYearId(event.target.value)
-              setSelectedYearId(event.target.value)
-            }}>
+            <Select value={effectiveYearId} onChange={event => changeYear(event.target.value)}>
               {years.map(year => <option key={year.id} value={year.id}>{year.label}</option>)}
             </Select>
           </Field>
@@ -111,99 +124,85 @@ export default function AnalysisPage() {
               ))}
             </Select>
           </Field>
-          <Field label={t('tests.selectTest')}>
-            <Select value={testKey} onChange={event => setTestKey(event.target.value)}>
-              {TEST_KEYS.map(key => (
-                <option key={key} value={key}>
-                  {definitions.find(item => item.key === key)
-                    ? (lang === 'ar'
-                      ? definitions.find(item => item.key === key).nameAr
-                      : lang === 'fr'
-                        ? definitions.find(item => item.key === key).nameFr
-                        : definitions.find(item => item.key === key).nameEn)
-                    : testLabel(key, lang)}
-                </option>
-              ))}
-            </Select>
-          </Field>
+          {canDo('reports.export') ? (
+            <ExportMenu
+              formats={['xlsx', 'csv', 'pdf', 'docx']}
+              onExport={exportGeneral}
+              disabled={analysis.summary.participants === 0}
+              disabledReason={analysis.summary.participants === 0 ? t('common.noData') : ''}
+            />
+          ) : null}
         </div>
-        <p className="muted small">{t('analysis.unit')}: <strong>{unitLabel || '—'}</strong> · {directionLabel}</p>
+        <div className="inline-summary">
+          <Badge tone="neutral">{t('analysis.readOnly')}</Badge>
+          <span>{t('analysis.unit')}: <strong>{analysis.summary.rawUnit || '—'}</strong></span>
+          {analysis.cancelled ? <Badge tone="warning">{t('analysis.cancelled')}</Badge> : null}
+        </div>
       </Card>
 
-      {analysis.cancelled ? (
-        <InlineNote tone="warning"><AlertTriangle size={16} /> {t('analysis.cancelled')}</InlineNote>
-      ) : null}
-
-      {isNavette && !analysis.protocolDocumented ? (
-        <InlineNote tone="warning">
-          <AlertTriangle size={16} /> {t('analysis.protocolUndocumented')}
-        </InlineNote>
-      ) : null}
-      {isNavette && analysis.protocolDocumented ? (
-        <InlineNote tone="info">
-          <ShieldCheck size={16} /> {t('analysis.protocolDocumented')}: {definition?.protocol || definition?.protocolSource}
-        </InlineNote>
-      ) : null}
-
-      {analysis.rows.length === 0 ? <Empty text={t('analysis.noStudents')} icon={Users} /> : (
+      {analysis.summary.participants === 0 ? <Empty text={t('analysis.noStudents')} icon={Users} /> : (
         <>
           <div className="stats-grid">
-            <Stat label={t('analysis.participants')} value={analysis.summary.participants} icon={Users} />
-            <Stat label={t('analysis.withResult')} value={analysis.summary.withResult} icon={TrendingUp} tone="success" />
-            <Stat label={t('analysis.missing')} value={analysis.summary.missing} icon={AlertTriangle} tone={analysis.summary.missing ? 'warning' : 'default'} />
-            <Stat label={t('analysis.averageScore')} value={formatScore(analysis.summary.averageScore)} icon={Gauge} />
-            <Stat label={t('analysis.medianScore')} value={formatScore(analysis.summary.medianScore)} />
-            <Stat
-              label={t('analysis.minMax')}
-              value={`${formatScore(analysis.summary.minScore)} / ${formatScore(analysis.summary.maxScore)}`}
-            />
+            <Stat icon={Users} label={t('analysis.participants')} value={analysis.summary.participants} />
+            <Stat icon={Gauge} label={t('analysis.withResult')} value={scoredCount} tone="success" />
+            <Stat icon={AlertTriangle} label={t('analysis.missing')} value={analysis.summary.missing} tone={analysis.summary.missing ? 'warning' : 'success'} />
+            <Stat icon={TrendingUp} label={t('analysis.averageScore')} value={formatScore(analysis.summary.averageScore)} />
+            <Stat icon={BarChart3} label={t('analysis.medianScore')} value={formatScore(analysis.summary.medianScore)} />
+            <Stat icon={ShieldCheck} label={t('analysis.minMax')} value={`${formatScore(analysis.summary.minScore)} / ${formatScore(analysis.summary.maxScore)}`} />
           </div>
 
-          {analysis.summary.mixedUnits ? (
-            <InlineNote tone="warning">{t('analysis.mixedUnits')}</InlineNote>
-          ) : null}
-          {analysis.summary.averageRaw !== null ? (
-            <p className="muted small">
-              {t('analysis.rawAverage')}: <strong>{formatScore(analysis.summary.averageRaw)}</strong> {analysis.summary.rawUnit || ''}
-            </p>
-          ) : null}
-          {isNavette ? (
+          <Card title={t('analysis.rawAverage')} subtitle={averageRawLabel}>
             <div className="inline-summary">
-              <span>{t('analysis.speedKmh')}: <strong>{formatScore(analysis.summary.averageSpeedKmh)}</strong> km/h</span>
-              <span>{t('analysis.speedMs')}: <strong>{formatScore(analysis.summary.averageSpeedMs, 3)}</strong> m/s</span>
+              <span>{t('analysis.directionHigher')}: <strong>{analysis.summary.direction === 'lower' ? t('analysis.directionLower') : t('analysis.directionHigher')}</strong></span>
+              {analysis.summary.nonQuarterCount > 0 ? (
+                <Badge tone="warning">{t('analysis.nonQuarterNote', { count: analysis.summary.nonQuarterCount })}</Badge>
+              ) : null}
             </div>
-          ) : null}
-          {showsReps ? (
-            <div className="inline-summary">
-              <span>{t('analysis.repsPerSecond')}: <strong>{formatScore(analysis.summary.averageRepsPerSecond, 3)}</strong></span>
-              <span className="muted small">{t('analysis.reps60Note')}</span>
-            </div>
-          ) : null}
-          {analysis.summary.nonQuarterScores > 0 ? (
-            <InlineNote tone="info">{t('analysis.nonQuarterNote', { count: analysis.summary.nonQuarterScores })}</InlineNote>
-          ) : null}
+            {isNavette ? (
+              <div className="inline-summary">
+                <span>{t('analysis.speedKmh')}: <strong>{formatScore(analysis.summary.averageSpeedKmh)}</strong> km/h</span>
+                <span>{t('analysis.speedMs')}: <strong>{formatScore(analysis.summary.averageSpeedMs, 3)}</strong> m/s</span>
+              </div>
+            ) : null}
+            {showsReps && analysis.summary.averageRepsPerSecond !== null ? (
+              <div className="inline-summary">
+                <span>{t('analysis.repsPerSecond')}: <strong>{formatScore(analysis.summary.averageRepsPerSecond, 3)}</strong></span>
+                <span className="muted small">{t('analysis.reps60Note')}</span>
+              </div>
+            ) : null}
+            {isNavette ? (
+              <p className="muted small">
+                {analysis.protocolDocumented
+                  ? `${t('analysis.protocolDocumented')}: ${analysis.protocolSource || '—'}`
+                  : t('analysis.protocolUndocumented')}
+              </p>
+            ) : null}
+          </Card>
 
           <div className="grid-2">
             <Card title={t('analysis.distribution')} subtitle={t('analysis.distributionHint')}>
-              <BarChart
-                data={distributionData}
-                title={t('analysis.chartTitle.distribution', { test: testLabel(testKey, lang) })}
-                xLabel={t('analysis.scoreBuckets')}
-                yLabel={t('analysis.axis.students')}
-                source={t('analysis.source')}
-                emptyLabel={t('common.noData')}
-                decimals={0}
-              />
+              {distributionData.every(row => row.value === 0) ? (
+                <Empty text={t('common.noData')} icon={BarChart3} />
+              ) : (
+                <BarChart
+                  data={distributionData}
+                  title={t('analysis.chartTitle.distribution', { test: testLabel(testKey, lang) })}
+                  yLabel={t('analysis.axis.students')}
+                  xLabel={t('analysis.scoreBuckets')}
+                  source={t('analysis.source')}
+                  unit=""
+                />
+              )}
             </Card>
+
             <Card title={t('analysis.sectionBreakdown')} subtitle={t('analysis.sectionHint')}>
-              {sectionData.length === 0 ? <Empty text={t('common.noData')} /> : (
+              {sectionData.length === 0 ? <Empty text={t('common.noData')} icon={Users} /> : (
                 <BarChart
                   data={sectionData}
                   title={t('analysis.chartTitle.sections', { test: testLabel(testKey, lang) })}
-                  xLabel={t('analysis.axis.section')}
                   yLabel={t('analysis.axis.score')}
+                  xLabel={t('analysis.axis.section')}
                   source={t('analysis.source')}
-                  emptyLabel={t('common.noData')}
                   unit="/20"
                 />
               )}
@@ -211,15 +210,19 @@ export default function AnalysisPage() {
           </div>
 
           <Card title={t('analysis.missingReasons')} subtitle={t('analysis.missingHint')}>
-            {missingCounts.length === 0 ? <p className="muted small">{t('analysis.noMissing')}</p> : (
+            {(!Array.isArray(analysis.missingBreakdown) || analysis.missingBreakdown.length === 0) ? (
+              <InlineNote tone="success">{t('analysis.noMissing')}</InlineNote>
+            ) : (
               <div className="table-wrap">
                 <table className="data-table compact">
-                  <thead><tr><th>{t('analysis.reason')}</th><th>{t('common.count')}</th></tr></thead>
+                  <thead>
+                    <tr><th>{t('analysis.reason')}</th><th>{t('common.count')}</th></tr>
+                  </thead>
                   <tbody>
-                    {missingCounts.map(([reason, count]) => (
-                      <tr key={reason}>
-                        <td>{missingLabel(reason, t)}</td>
-                        <td><strong>{count}</strong></td>
+                    {analysis.missingBreakdown.map(item => (
+                      <tr key={item.reason}>
+                        <td>{missingLabel(item.reason, t)}</td>
+                        <td><Badge tone="warning">{item.count}</Badge></td>
                       </tr>
                     ))}
                   </tbody>
@@ -228,50 +231,17 @@ export default function AnalysisPage() {
             )}
           </Card>
 
-          <Card title={t('analysis.sectionBreakdown')} subtitle={t('analysis.sectionHint')}>
-            <div className="table-wrap">
-              <table className="data-table compact">
-                <thead>
-                  <tr>
-                    <th>{t('common.section')}</th>
-                    <th>{t('analysis.participants')}</th>
-                    <th>{t('analysis.withResult')}</th>
-                    <th>{t('analysis.missing')}</th>
-                    <th>{t('analysis.averageScore')}</th>
-                    <th>{t('analysis.medianScore')}</th>
-                    <th>{t('analysis.minMax')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {analysis.sections.map(entry => (
-                    <tr key={entry.section.id}>
-                      <td>{sectionName(entry.section, lang)}</td>
-                      <td>{entry.summary.participants}</td>
-                      <td>{entry.summary.withResult}</td>
-                      <td>{entry.summary.missing}</td>
-                      <td><strong>{formatScore(entry.summary.averageScore)}</strong></td>
-                      <td>{formatScore(entry.summary.medianScore)}</td>
-                      <td>{formatScore(entry.summary.minScore)} / {formatScore(entry.summary.maxScore)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </Card>
-
           <Card title={t('analysis.studentsDetail')} subtitle={t('analysis.detailHint')}>
             <div className="table-wrap">
-              <table className="data-table compact">
+              <table className="data-table">
                 <thead>
                   <tr>
                     <th>{t('common.code')}</th>
                     <th>{t('common.name')}</th>
                     <th>{t('common.section')}</th>
                     <th>{t('common.date')}</th>
-                    <th>{t('students.rawResult')}</th>
-                    <th>{t('tests.unit')}</th>
-                    <th>{t('students.assignedScore')}</th>
-                    <th>{t('results.mark')}</th>
+                    <th>{t('tests.rawValue')}</th>
+                    <th>{t('tests.score')}</th>
                     {isNavette ? <th>{t('analysis.speedKmh')}</th> : null}
                     {isNavette ? <th>{t('analysis.speedMs')}</th> : null}
                     {showsReps ? <th>{t('analysis.repsPerSecond')}</th> : null}
@@ -285,17 +255,15 @@ export default function AnalysisPage() {
                       <td>{studentName(row.student, lang)}</td>
                       <td>{sectionName(sections.find(section => section.id === row.student.sectionId), lang)}</td>
                       <td>{row.result?.date || '—'}</td>
-                      <td>{row.metrics?.raw ?? '—'}</td>
-                      <td>{row.metrics?.unit || '—'}</td>
-                      <td>{formatScore(row.metrics?.score)}</td>
-                      <td>{row.metrics?.score === null || row.metrics?.score === undefined ? '—' : `${formatScore(row.metrics.score)}/20`}</td>
+                      <td>{row.metrics ? `${formatScore(row.metrics.raw)} ${row.metrics.unit || ''}` : '—'}</td>
+                      <td>{row.result?.score !== null && row.result?.score !== undefined ? `${formatScore(row.result.score)}/20` : '—'}</td>
                       {isNavette ? <td>{formatScore(row.metrics?.conversion?.speedKmh)}</td> : null}
                       {isNavette ? <td>{formatScore(row.metrics?.conversion?.speedMs, 3)}</td> : null}
-                      {showsReps ? <td>{formatScore(row.metrics?.conversion?.repetitionsPerSecond, 3)}</td> : null}
+                      {showsReps ? <td>{row.metrics?.conversion?.repetitionsPerSecond !== undefined ? formatScore(row.metrics.conversion.repetitionsPerSecond, 3) : '—'}</td> : null}
                       <td>
-                        {row.missingReason
-                          ? <Badge tone={row.missingReason === 'no_result' ? 'neutral' : 'warning'}>{missingLabel(row.missingReason, t)}</Badge>
-                          : <Badge tone="success">{t('analysis.scored')}</Badge>}
+                        {row.scored
+                          ? <Badge tone="success">{t('analysis.scored')}</Badge>
+                          : <Badge tone="warning">{missingLabel(row.missingReason, t)}</Badge>}
                       </td>
                     </tr>
                   ))}
@@ -305,6 +273,290 @@ export default function AnalysisPage() {
           </Card>
         </>
       )}
+    </>
+  )
+}
+
+function CollectiveBmiAnalysis() {
+  const { db, institutionId, lang, t, selectedYearId, setSelectedYearId, user, institutionOverride, canDo, toast } = useApp()
+  const years = useMemo(() => listTrainingYears(db, institutionId, { includeArchived: false }), [db, institutionId])
+  const sections = useMemo(() => (db.sections || []).filter(s => s.institutionId === institutionId), [db, institutionId])
+  const [yearId, setYearId] = useState(selectedYearId || years.find(y => y.status === 'active')?.id || years[0]?.id || '')
+  const [sectionId, setSectionId] = useState('')
+  const effectiveYearId = years.some(y => y.id === yearId) ? yearId : (years[0]?.id || '')
+
+  const stats = useMemo(() => computeCollectiveBmiStats(db, institutionId, {
+    trainingYearId: effectiveYearId || null,
+    sectionId: sectionId || null
+  }), [db, institutionId, effectiveYearId, sectionId])
+
+  const distData = Object.entries(stats.institution.adultDistribution || {}).map(([key, value]) => ({
+    label: t(`bmi.${key}`),
+    value
+  }))
+
+  const changeYear = nextId => { setYearId(nextId); setSelectedYearId(nextId) }
+
+  const exportBmi = async (format) => {
+    try {
+      const opts = { actor: user, override: institutionOverride, institutionId, trainingYearId: effectiveYearId || null, sectionId: sectionId || null }
+      if (format === 'csv') exportBmiCsv(db, lang, opts)
+      if (format === 'xlsx') await exportBmiXlsx(db, lang, opts)
+      if (format === 'docx') await exportBmiDocx(db, lang, opts)
+      if (format === 'pdf') await exportBmiPdf(db, lang, opts)
+      toast(t('bmi.exportGenerated'))
+    } catch {
+      toast(t('common.error'), 'error')
+    }
+  }
+
+  return (
+    <>
+      <Card>
+        <div className="toolbar">
+          <Field label={t('years.label')}>
+            <Select value={effectiveYearId} onChange={e => changeYear(e.target.value)}>
+              <option value="">{t('common.all')}</option>
+              {years.map(y => <option key={y.id} value={y.id}>{y.label}</option>)}
+            </Select>
+          </Field>
+          <Field label={t('common.section')}>
+            <Select value={sectionId} onChange={e => setSectionId(e.target.value)}>
+              <option value="">{t('common.allSections')}</option>
+              {sections.map(s => <option key={s.id} value={s.id}>{sectionName(s, lang)}</option>)}
+            </Select>
+          </Field>
+        </div>
+        <div className="inline-summary">
+          <span>{t('bmi.referencePeriod')}</span>
+          <span>{t('bmi.weightedByObservations')}</span>
+        </div>
+      </Card>
+
+      <div className="stats-grid">
+        <Stat icon={Users} label={t('bmi.totalStudents')} value={stats.institution.totalStudents} />
+        <Stat icon={Gauge} label={t('bmi.validMeasures')} value={stats.institution.validCount} tone="success" />
+        <Stat icon={AlertTriangle} label={t('bmi.missingMeasures')} value={stats.institution.missingCount} tone={stats.institution.missingCount ? 'warning' : 'success'} />
+        <Stat icon={TrendingUp} label={t('bmi.adultAvg')} value={stats.institution.adultAvg ?? '—'} />
+        <Stat icon={BarChart3} label={t('bmi.adultMin')} value={stats.institution.adultMin ?? '—'} />
+        <Stat icon={BarChart3} label={t('bmi.adultMax')} value={stats.institution.adultMax ?? '—'} />
+        <Stat icon={Users} label={t('bmi.adultCount')} value={stats.institution.adultCount} />
+        <Stat icon={Users} label={t('bmi.minorCount')} value={stats.institution.minorCount} />
+      </div>
+
+      <Card title={t('bmi.minorAvgDescriptive')}>
+        <div className="inline-summary">
+          <span>{t('bmi.minorAvgDescriptive')}: <strong>{stats.institution.minorAvgDescriptive ?? '—'}</strong></span>
+          <span>{t('common.min')}: <strong>{stats.institution.minorMinDescriptive ?? '—'}</strong></span>
+          <span>{t('common.max')}: <strong>{stats.institution.minorMaxDescriptive ?? '—'}</strong></span>
+        </div>
+      </Card>
+
+      <div className="grid-2">
+        <Card title={t('bmi.categoryDistribution')}>
+          {distData.every(d => d.value === 0) ? <Empty text={t('bmi.noValidMeasures')} icon={BarChart3} /> : (
+            <BarChart data={distData} title={t('bmi.categoryDistribution')} yLabel={t('common.count')} xLabel={t('measurements.bmiClassification')} source={t('analysis.source')} unit="" />
+          )}
+        </Card>
+        <Card title={t('bmi.sectionStats')}>
+          {stats.sections.length === 0 ? <Empty text={t('common.noData')} icon={Users} /> : (
+            <div className="table-wrap">
+              <table className="data-table compact">
+                <thead><tr>
+                  <th>{t('common.section')}</th><th>{t('bmi.totalStudents')}</th><th>{t('bmi.validMeasures')}</th><th>{t('bmi.missingMeasures')}</th><th>{t('bmi.adultAvg')}</th><th>{t('bmi.adultMin')}</th><th>{t('bmi.adultMax')}</th><th>{t('bmi.adultCount')}</th><th>{t('bmi.minorCount')}</th>
+                </tr></thead>
+                <tbody>
+                  {stats.sections.map(s => (
+                    <tr key={s.sectionId || 'all'}>
+                      <td>{sectionName(s.section, lang)}</td>
+                      <td>{s.totalStudents}</td>
+                      <td>{s.validCount}</td>
+                      <td>{s.missingCount}</td>
+                      <td>{s.adultAvg ?? '—'}</td>
+                      <td>{s.adultMin ?? '—'}</td>
+                      <td>{s.adultMax ?? '—'}</td>
+                      <td>{s.adultCount}</td>
+                      <td>{s.minorCount}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      </div>
+
+      <Card title={t('bmi.exportTitle')} subtitle={t('bmi.referencePeriod')}>
+        {canDo('reports.export') ? (
+          <ExportMenu
+            formats={['xlsx', 'csv', 'pdf', 'docx']}
+            onExport={exportBmi}
+          />
+        ) : <p className="muted small">{t('tests.viewOnly')}</p>}
+      </Card>
+    </>
+  )
+}
+
+function IndividualTestComparison() {
+  const { db, institutionId, lang, t, selectedYearId, setSelectedYearId, canDo } = useApp()
+  const years = useMemo(() => listTrainingYears(db, institutionId, { includeArchived: false }), [db, institutionId])
+  const sections = useMemo(() => (db.sections || []).filter(s => s.institutionId === institutionId), [db, institutionId])
+  const [yearId, setYearId] = useState(selectedYearId || years.find(y => y.status === 'active')?.id || years[0]?.id || '')
+  const [sectionId, setSectionId] = useState('')
+  const effectiveYearId = years.some(y => y.id === yearId) ? yearId : (years[0]?.id || '')
+  const students = useMemo(() => listStudents(db, institutionId, { sectionId: sectionId || null, status: 'active' }), [db, institutionId, sectionId])
+  const [studentId, setStudentId] = useState(students[0]?.id || '')
+  const effectiveStudentId = students.some(s => s.id === studentId) ? studentId : (students[0]?.id || '')
+  const student = students.find(s => s.id === effectiveStudentId)
+  const summary = student ? studentSummary(db, student, { trainingYearId: effectiveYearId || null }) : null
+  const comparisons = useMemo(() => {
+    if (!summary) return []
+    return TEST_KEYS.map(key => ({ key, ...compareTestResults(summary.results.filter(r => r.testKey === key), key) }))
+  }, [summary])
+
+  const changeYear = nextId => { setYearId(nextId); setSelectedYearId(nextId) }
+  const fmt = (v) => v === null || v === undefined ? '—' : (typeof v === 'number' ? formatScore(v, 4).replace(/\.?0+$/, '') : v)
+  const institutionLabel = institutionName((db.institutions || []).find(item => item.id === institutionId), lang)
+  const yearLabel = years.find(y => y.id === effectiveYearId)?.label || ''
+  const sectionLabel = sectionName(sections.find(s => s.id === (sectionId || student?.sectionId)), lang)
+  const exportIndividual = async format => {
+    if (!student || !summary) throw new Error('empty')
+    const def = individualAnalysisExportDefinition({
+      student,
+      summary,
+      comparisons,
+      lang,
+      institution: institutionLabel,
+      year: yearLabel,
+      section: sectionLabel,
+      filters: [
+        yearLabel ? `${t('years.label')}: ${yearLabel}` : '',
+        sectionLabel ? `${t('common.section')}: ${sectionLabel}` : ''
+      ].filter(Boolean)
+    })
+    await downloadExport(def, format)
+  }
+
+  return (
+    <>
+      <Card>
+        <div className="toolbar">
+          <Field label={t('years.label')}>
+            <Select value={effectiveYearId} onChange={e => changeYear(e.target.value)}>
+              <option value="">{t('common.all')}</option>
+              {years.map(y => <option key={y.id} value={y.id}>{y.label}</option>)}
+            </Select>
+          </Field>
+          <Field label={t('common.section')}>
+            <Select value={sectionId} onChange={e => setSectionId(e.target.value)}>
+              <option value="">{t('common.allSections')}</option>
+              {sections.map(s => <option key={s.id} value={s.id}>{sectionName(s, lang)}</option>)}
+            </Select>
+          </Field>
+          <Field label={t('common.student')}>
+            <Select value={effectiveStudentId} onChange={e => setStudentId(e.target.value)}>
+              {students.map(s => <option key={s.id} value={s.id}>{studentName(s, lang)} ({s.code})</option>)}
+            </Select>
+          </Field>
+          {canDo('reports.export') ? (
+            <ExportMenu
+              formats={['xlsx', 'csv', 'pdf', 'docx']}
+              onExport={exportIndividual}
+              disabled={!student || !summary}
+              disabledReason={!student ? t('students.noStudents') : ''}
+            />
+          ) : null}
+        </div>
+      </Card>
+
+      {!student ? <Empty text={t('students.noStudents')} icon={User} /> : (
+        <Card title={t('tests.comparisonTitle')} subtitle={studentName(student, lang)}>
+          <div className="table-wrap">
+            <table className="data-table compact">
+              <thead>
+                <tr>
+                  <th>{t('nav.tests')}</th>
+                  <th>{t('tests.previousDate')}</th>
+                  <th>{t('tests.previousResult')}</th>
+                  <th>{t('tests.latestDate')}</th>
+                  <th>{t('tests.latestResult')}</th>
+                  <th>{t('tests.absoluteDiff')}</th>
+                  <th>{t('tests.percentChange')}</th>
+                  <th>{t('tests.evolution')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {comparisons.map(c => {
+                  const tone = c.status === 'ok' ? (c.evolution === 'improved' ? 'success' : c.evolution === 'regressed' ? 'danger' : 'neutral') : 'neutral'
+                  const evolutionLabel = c.status === 'ok' ? t(`tests.${c.evolution}`)
+                    : c.status === 'first' ? t('tests.firstMeasure')
+                    : t('tests.noData')
+                  return (
+                    <tr key={c.key}>
+                      <td><strong>{testLabel(c.key, lang)}</strong></td>
+                      <td>{c.previous?.date || '—'}</td>
+                      <td>{c.previousValue !== null && c.previousValue !== undefined ? `${fmt(c.previousValue)} ${c.unit || ''}` : '—'}</td>
+                      <td>{c.latest?.date || '—'}</td>
+                      <td>{c.latestValue !== null && c.latestValue !== undefined ? `${fmt(c.latestValue)} ${c.unit || ''}` : '—'}</td>
+                      <td>{c.status === 'ok' ? `${c.diff > 0 ? '+' : ''}${fmt(c.diff)}` : '—'}</td>
+                      <td>{c.status === 'ok' ? (c.percent === null ? t('tests.notAvailable') : `${c.percent > 0 ? '+' : ''}${fmt(c.percent)}%`) : '—'}</td>
+                      <td><Badge tone={tone}>{evolutionLabel}</Badge></td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+    </>
+  )
+}
+
+function ComingSoon({ title, body, icon: Icon }) {
+  const { t } = useApp()
+  return (
+    <Card>
+      <div className="empty" style={{ padding: '32px 12px' }}>
+        <Icon size={28} />
+        <p><strong>{title}</strong></p>
+        <p className="muted small" style={{ maxWidth: 560 }}>{body}</p>
+        <Badge tone="info">{t('analysis.comingSoon')}</Badge>
+      </div>
+    </Card>
+  )
+}
+
+export default function AnalysisPage({ initialSection = 'general' } = {}) {
+  const { t } = useApp()
+  const initial = SECTIONS.includes(initialSection) ? initialSection : 'general'
+  const [section, setSection] = useState(initial)
+
+  useEffect(() => {
+    if (SECTIONS.includes(initialSection)) setSection(initialSection)
+  }, [initialSection])
+
+  const tabs = [
+    { value: 'general', label: t('analysis.tab.general') },
+    { value: 'individual', label: t('analysis.tab.individual') },
+    { value: 'collective', label: t('analysis.tab.collective') },
+    { value: 'comparison', label: t('analysis.tab.comparison') }
+  ]
+
+  return (
+    <div className="page">
+      <PageHeader
+        title={t('analysis.title')}
+        subtitle={t('analysis.workspaceSubtitle')}
+      />
+
+      <Tabs tabs={tabs} value={section} onChange={setSection} />
+
+      {section === 'general' ? <GeneralAnalysis /> : null}
+      {section === 'individual' ? <IndividualTestComparison /> : null}
+      {section === 'collective' ? <CollectiveBmiAnalysis /> : null}
+      {section === 'comparison' ? <ComparisonPage embedded /> : null}
     </div>
   )
 }

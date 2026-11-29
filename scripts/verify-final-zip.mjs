@@ -125,7 +125,7 @@ const required = [
   'supabase/functions/invitation-expiry/index.ts',
   'supabase/functions/membership-decision/index.ts',
   'public/fonts/Cairo_400Regular.ttf', 'public/fonts/Cairo_700Bold.ttf',
-  'public/sw.js', 'public/_headers', 'dist/manifest.webmanifest',
+  'public/sw.js', 'public/_headers', 'dist/_redirects', 'dist/manifest.webmanifest',
   'PERFORMANCE_SPORTIVE_NEW_PROJECT_REPORT.md',
   'PERFORMANCE_SPORTIVE_COMPLETION_REPORT_2026-11-24.md',
   'PLATFORM_OWNER_RELEASE_NOTES_2026-11-25.md',

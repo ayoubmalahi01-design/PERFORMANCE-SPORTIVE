@@ -9,7 +9,9 @@ import {
   ALL_TEST_KEYS,
   STRENGTH_KEYS,
   TEST_KEYS,
+  ageFromBirthDate,
   averageOfNumbers,
+  bmiClassification,
   groupPerformance,
   navetteMetrics,
   parseNumber,
@@ -200,6 +202,14 @@ export function buildTestAnalysis(db, institutionId, options = {}) {
     })
     .filter(entry => entry.summary.participants > 0)
 
+  const missingBreakdown = Object.entries(
+    rows.reduce((acc, row) => {
+      if (!row.missingReason) return acc
+      acc[row.missingReason] = (acc[row.missingReason] || 0) + 1
+      return acc
+    }, {})
+  ).map(([reason, count]) => ({ reason, count }))
+
   return {
     testKey,
     trainingYearId,
@@ -211,7 +221,8 @@ export function buildTestAnalysis(db, institutionId, options = {}) {
     protocolDocumented: Boolean(definition?.protocol || definition?.protocolSource),
     rows,
     summary,
-    sections
+    sections,
+    missingBreakdown
   }
 }
 
@@ -411,6 +422,131 @@ export function comparisonEntityLabel(level, lang) {
   if (level === 'sections') return lang === 'ar' ? 'الأقسام' : lang === 'fr' ? 'Classes' : 'Classes'
   if (level === 'group') return lang === 'ar' ? 'المجموعة' : lang === 'fr' ? 'Groupe' : 'Group'
   return lang === 'ar' ? 'المؤسسة' : lang === 'fr' ? 'Établissement' : 'Institution'
+}
+
+function matchesYear(record, trainingYearId, unknownYear = 'exclude') {
+  if (!trainingYearId) return true
+  if (!record?.trainingYearId) return unknownYear === 'include'
+  return record.trainingYearId === trainingYearId
+}
+
+function latestValidBmiMeasurement(measurements) {
+  const sorted = [...(measurements || [])].sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.id || '').localeCompare(String(a.id || '')))
+  return sorted.find(m => parseNumber(m?.bmi) > 0) || null
+}
+
+function adultBmiStats(values) {
+  const nums = values.filter(v => Number.isFinite(v))
+  if (!nums.length) return { count: 0, avg: null, min: null, max: null }
+  const sum = nums.reduce((a, b) => a + b, 0)
+  return {
+    count: nums.length,
+    avg: round(sum / nums.length, 2),
+    min: round(Math.min(...nums), 2),
+    max: round(Math.max(...nums), 2)
+  }
+}
+
+/**
+ * Collective BMI stats for section/institution.
+ * Rule: latest valid BMI measurement per student within the selected period/year.
+ * Adults are age >= 18 at measurement date; minors/unknown age never get adult classification.
+ * Institution adult average is weighted by valid adult observations (not average of section averages).
+ */
+export function computeCollectiveBmiStats(db, institutionId, options = {}) {
+  const trainingYearId = options.trainingYearId || null
+  const unknownYear = options.unknownYear || 'exclude'
+  const sectionFilter = options.sectionId || null
+  const students = (db.students || []).filter(s => s.institutionId === institutionId && s.status !== 'archived' && (!sectionFilter || s.sectionId === sectionFilter))
+  const sections = (db.sections || []).filter(s => s.institutionId === institutionId && (!sectionFilter || s.id === sectionFilter))
+  const sectionMap = new Map(sections.map(s => [s.id, s]))
+
+  const rows = students.map(student => {
+    const measurements = (db.measurements || []).filter(m => m.studentId === student.id && m.institutionId === institutionId && matchesYear(m, trainingYearId, unknownYear))
+    const latest = latestValidBmiMeasurement(measurements)
+    const age = latest ? ageFromBirthDate(student.birthDate, latest.date) : ageFromBirthDate(student.birthDate)
+    const bmi = latest ? parseNumber(latest.bmi) : null
+    const isAdult = age !== null && age >= 18
+    const isMinor = age !== null && age < 18
+    const adultCategory = isAdult ? bmiClassification(bmi, age) : null
+    return { student, sectionId: student.sectionId, latest, bmi, age, isAdult, isMinor, adultCategory }
+  })
+
+  function buildGroup(groupRows, section = null) {
+    const totalStudents = groupRows.length
+    const valid = groupRows.filter(r => r.bmi !== null && r.bmi > 0)
+    const missing = totalStudents - valid.length
+    const adults = valid.filter(r => r.isAdult)
+    const minors = valid.filter(r => r.isMinor)
+    const unknownAge = valid.filter(r => !r.isAdult && !r.isMinor)
+    const adultStats = adultBmiStats(adults.map(r => r.bmi))
+    const minorStats = adultBmiStats(minors.map(r => r.bmi))
+    const distribution = { underweight: 0, normal: 0, overweight: 0, obesity_i: 0, obesity_ii: 0, obesity_iii: 0 }
+    for (const r of adults) if (r.adultCategory && distribution[r.adultCategory] !== undefined) distribution[r.adultCategory] += 1
+    return {
+      sectionId: section?.id || null,
+      section,
+      totalStudents,
+      validCount: valid.length,
+      missingCount: missing,
+      adultCount: adults.length,
+      minorCount: minors.length,
+      unknownAgeCount: unknownAge.length,
+      adultAvg: adultStats.avg,
+      adultMin: adultStats.min,
+      adultMax: adultStats.max,
+      minorAvgDescriptive: minorStats.avg,
+      minorMinDescriptive: minorStats.min,
+      minorMaxDescriptive: minorStats.max,
+      adultDistribution: distribution,
+      rows: groupRows
+    }
+  }
+
+  const bySection = sections.map(section => buildGroup(rows.filter(r => r.sectionId === section.id), section))
+  const institution = buildGroup(rows, null)
+  // Institution average must be weighted by valid adult observations (already is, since we aggregate all rows).
+  institution.sectionCount = sections.length
+  return { institution, sections: bySection, rows, referenceRule: 'latest_valid_in_period' }
+}
+
+/**
+ * Compare last vs previous eligible performed result for a test.
+ * Uses existing direction logic; no missing=0, no retroactive recalculation.
+ */
+export function compareTestResults(resultsForTest, testKey) {
+  const eligible = [...(resultsForTest || [])]
+    .filter(r => r && r.testKey === testKey && r.status === 'performed' && !r.excluded)
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.id || '').localeCompare(String(a.id || '')))
+  if (eligible.length === 0) return { status: 'no_data' }
+  const latest = eligible[0]
+  const previous = eligible[1] || null
+  const latestValue = parseNumber(latest.raw)
+  const previousValue = previous ? parseNumber(previous.raw) : null
+  if (latestValue === null) return { status: 'no_data' }
+  if (!previous || previousValue === null) {
+    return { status: 'first', latest, previous: null, latestValue, previousValue: null }
+  }
+  const direction = sur20Direction(testKey, latest.barmeGender || previous.barmeGender || 'male')
+  const diff = round(latestValue - previousValue, 4)
+  const percent = previousValue === 0 ? null : round(((latestValue - previousValue) / previousValue) * 100, 2)
+  let evolution = 'stable'
+  if (diff !== 0) {
+    const improved = direction === 'higher' ? diff > 0 : diff < 0
+    evolution = improved ? 'improved' : 'regressed'
+  }
+  return {
+    status: 'ok',
+    latest,
+    previous,
+    latestValue,
+    previousValue,
+    diff,
+    percent,
+    direction,
+    evolution,
+    unit: latest.unit || previous.unit || sur20Unit(testKey, latest.barmeGender || 'male')
+  }
 }
 
 export { summarizeRows, distributionOf, latestPerStudent }

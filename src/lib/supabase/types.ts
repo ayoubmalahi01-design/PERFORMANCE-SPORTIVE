@@ -8,7 +8,7 @@ export type InvitationStatus = 'sent' | 'accepted' | 'expired' | 'cancelled' | '
 export type YearStatus = 'planning' | 'active' | 'closed' | 'archived'
 export type ResultStatus = 'pending' | 'performed' | 'exempt'
 export type AttendanceStatus = 'present' | 'absent' | 'late'
-export type AbsenceReason = 'ordinary' | 'permission' | 'exempt' | 'duty'
+export type AbsenceReason = 'permission' | 'duty' | 'maladie' | 'exempt' | 'ordinary'
 export type Gender = 'male' | 'female'
 export type HooperClassification = 'excellent' | 'good' | 'moderate' | 'poor' | 'very_poor'
 
@@ -113,6 +113,21 @@ export interface MeasurementRow {
   age_years: number | null
 }
 
+export interface AuditLogRow {
+  id: string
+  institution_id: string | null
+  actor_id: string | null
+  actor_name: string | null
+  actor_context_missing: boolean
+  action: string
+  entity_type: string
+  entity_id: string | null
+  old_value: Record<string, unknown> | null
+  new_value: Record<string, unknown> | null
+  occurred_at: string
+  request_id: string | null
+}
+
 export interface ClientContext {
   user_id: string | null
   role: AppRole | null
@@ -131,6 +146,7 @@ export interface Database {
       results: { Row: ResultRow }
       hooper: { Row: HooperRow }
       measurements: { Row: MeasurementRow }
+      audit_log: { Row: AuditLogRow }
     }
   }
 }

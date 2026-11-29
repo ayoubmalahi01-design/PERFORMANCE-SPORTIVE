@@ -1,14 +1,15 @@
 import React, { useMemo, useState } from 'react'
 import {
-  AlertTriangle, ArrowLeftRight, Download, FileSpreadsheet, Users
+  AlertTriangle, ArrowLeftRight, Users
 } from 'lucide-react'
 import { useApp } from '../context/AppContext.jsx'
 import { formatScore } from '../lib/calc.js'
 import { listStudents, listTrainingYears, sectionName, studentName } from '../lib/db.js'
 import { buildAnnualComparison, comparisonEntityLabel } from '../lib/analysis.js'
 import {
-  exportComparisonCsv, exportComparisonXlsx, testLabel
+  exportComparisonCsv, exportComparisonDocx, exportComparisonPdf, exportComparisonXlsx, testLabel
 } from '../lib/reports.js'
+import ExportMenu from '../components/ExportMenu.jsx'
 import { GroupedBarChart } from '../components/charts.jsx'
 import {
   Badge, Button, Card, Empty, Field, InlineNote, Input, PageHeader, Select
@@ -53,7 +54,7 @@ function deltaText(value) {
   return `${number > 0 ? '+' : ''}${formatScore(number)}`
 }
 
-export default function ComparisonPage() {
+export default function ComparisonPage({ embedded = false } = {}) {
   const { db, user, institutionId, lang, t, toast, canDo, selectedYearId, setSelectedYearId } = useApp()
   const years = useMemo(
     () => listTrainingYears(db, institutionId, { includeArchived: false }),
@@ -136,36 +137,42 @@ export default function ComparisonPage() {
   const overlap = Boolean(aFrom && aTo && bFrom && bTo && aFrom <= bTo && bFrom <= aTo)
 
   const exportData = async kind => {
-    try {
-      if (kind === 'csv') exportComparisonCsv(db, { ...options, actor: user, institutionId, lang })
-      else await exportComparisonXlsx(db, { ...options, actor: user, institutionId, lang })
-      toast(t('reports.exported'))
-    } catch (error) {
-      console.error(error)
-      toast(error?.message === 'forbidden' ? t('errors.forbidden') : t('reports.exportError'), 'error')
-    }
+    const exportOptions = { ...options, actor: user, institutionId, lang }
+    if (kind === 'csv') exportComparisonCsv(db, exportOptions)
+    else if (kind === 'xlsx') await exportComparisonXlsx(db, exportOptions)
+    else if (kind === 'pdf') await exportComparisonPdf(db, exportOptions)
+    else if (kind === 'docx') await exportComparisonDocx(db, exportOptions)
   }
 
   const entityLabel = entry => (
     entry.entity.section ? sectionName(entry.entity.section, lang) : comparisonEntityLabel(level, lang)
   )
 
-  return (
-    <div className="page">
-      <PageHeader
-        title={t('comparison.title')}
-        subtitle={t('comparison.subtitle')}
-        actions={canDo('reports.export') ? (
-          <div className="row-actions">
-            <Button variant="soft" icon={FileSpreadsheet} onClick={() => exportData('xlsx')} disabled={!comparison.ok}>
-              {t('common.exportExcel')}
-            </Button>
-            <Button variant="ghost" icon={Download} onClick={() => exportData('csv')} disabled={!comparison.ok}>
-              {t('common.exportCsv')}
-            </Button>
-          </div>
-        ) : null}
-      />
+  const content = (
+    <>
+      {!embedded ? (
+        <PageHeader
+          title={t('comparison.title')}
+          subtitle={t('comparison.subtitle')}
+          actions={canDo('reports.export') ? (
+            <ExportMenu
+              formats={['xlsx', 'csv', 'pdf', 'docx']}
+              onExport={exportData}
+              disabled={!comparison.ok}
+              disabledReason={!comparison.ok ? t('errors.invalidComparison') : ''}
+            />
+          ) : null}
+        />
+      ) : canDo('reports.export') ? (
+        <div className="row-actions" style={{ justifyContent: 'flex-end' }}>
+          <ExportMenu
+            formats={['xlsx', 'csv', 'pdf', 'docx']}
+            onExport={exportData}
+            disabled={!comparison.ok}
+            disabledReason={!comparison.ok ? t('errors.invalidComparison') : ''}
+          />
+        </div>
+      ) : null}
 
       <Card>
         <div className="toolbar">
@@ -396,6 +403,8 @@ export default function ComparisonPage() {
           <li>{t('comparison.method4')}</li>
         </ul>
       </Card>
-    </div>
+    </>
   )
+
+  return embedded ? content : <div className="page">{content}</div>
 }

@@ -13,6 +13,7 @@ import {
   testLabel
 } from '../lib/reports.js'
 import { BarChart, Donut, LineChart, PALETTE } from '../components/charts.jsx'
+import ExportMenu from '../components/ExportMenu.jsx'
 import {
   Badge, Button, Card, Empty, Field, PageHeader, Select, Stat, Tabs
 } from '../components/ui.jsx'
@@ -170,12 +171,17 @@ export default function ReportsPage() {
                 </Select>
               </Field>
               {canExport ? (
-                <div className="row-actions">
-                  <Button variant="soft" icon={FileSpreadsheet} disabled={!student} onClick={() => run(() => exportStudentXlsx(db, student, lang, reportOptions))}>{t('common.exportExcel')}</Button>
-                  <Button variant="soft" icon={FileText} disabled={!student} onClick={() => run(() => exportStudentDocx(db, student, lang, reportOptions))}>{t('common.exportWord')}</Button>
-                  <Button variant="soft" icon={Download} disabled={!student} onClick={() => run(() => exportStudentCsv(db, student, lang, reportOptions))}>{t('common.exportCsv')}</Button>
-                  <Button variant="soft" icon={Download} disabled={!student} onClick={() => run(() => exportStudentPdf(db, student, lang, reportOptions))}>{t('common.exportPdf')}</Button>
-                </div>
+                <ExportMenu
+                  formats={['xlsx', 'csv', 'pdf', 'docx']}
+                  disabled={!student}
+                  disabledReason={!student ? t('reports.noData') : ''}
+                  onExport={async format => {
+                    if (format === 'xlsx') await exportStudentXlsx(db, student, lang, reportOptions)
+                    else if (format === 'docx') await exportStudentDocx(db, student, lang, reportOptions)
+                    else if (format === 'pdf') await exportStudentPdf(db, student, lang, reportOptions)
+                    else exportStudentCsv(db, student, lang, reportOptions)
+                  }}
+                />
               ) : null}
             </div>
           </Card>
@@ -346,12 +352,18 @@ export default function ReportsPage() {
                 </Select>
               </Field>
               {canExport ? (
-                <div className="row-actions">
-                  <Button variant="soft" icon={FileSpreadsheet} onClick={() => run(() => exportGroupXlsx(db, sectionStudents, lang, { ...reportOptions, institutionId }))}>{t('common.exportExcel')}</Button>
-                  <Button variant="soft" icon={FileText} onClick={() => run(() => exportGroupDocx(db, sectionStudents, lang, { ...reportOptions, institutionId }))}>{t('common.exportWord')}</Button>
-                  <Button variant="soft" icon={Download} onClick={() => run(() => exportGroupCsv(db, sectionStudents, lang, { ...reportOptions, institutionId }))}>{t('common.exportCsv')}</Button>
-                  <Button variant="soft" icon={Download} onClick={() => run(() => exportGroupPdf(db, sectionStudents, lang, { ...reportOptions, institutionId }))}>{t('common.exportPdf')}</Button>
-                </div>
+                <ExportMenu
+                  formats={['xlsx', 'csv', 'pdf', 'docx']}
+                  disabled={!sectionStudents.length}
+                  disabledReason={!sectionStudents.length ? t('reports.noData') : ''}
+                  onExport={async format => {
+                    const opts = { ...reportOptions, institutionId }
+                    if (format === 'xlsx') await exportGroupXlsx(db, sectionStudents, lang, opts)
+                    else if (format === 'docx') await exportGroupDocx(db, sectionStudents, lang, opts)
+                    else if (format === 'pdf') await exportGroupPdf(db, sectionStudents, lang, opts)
+                    else exportGroupCsv(db, sectionStudents, lang, opts)
+                  }}
+                />
               ) : null}
             </div>
           </Card>
@@ -430,12 +442,17 @@ export default function ReportsPage() {
                 </Select>
               </Field>
               {canExport ? (
-                <div className="row-actions">
-                  <Button variant="soft" icon={FileSpreadsheet} onClick={() => run(() => exportInstitutionXlsx(db, institutionId, lang, reportOptions))}>{t('common.exportExcel')}</Button>
-                  <Button variant="soft" icon={FileText} onClick={() => run(() => exportInstitutionDocx(db, institutionId, lang, reportOptions))}>{t('common.exportWord')}</Button>
-                  <Button variant="soft" icon={Download} onClick={() => run(() => exportInstitutionCsv(db, institutionId, lang, reportOptions))}>{t('common.exportCsv')}</Button>
-                  <Button variant="soft" icon={Download} onClick={() => run(() => exportInstitutionPdf(db, institutionId, lang, reportOptions))}>{t('common.exportPdf')}</Button>
-                </div>
+                <ExportMenu
+                  formats={['xlsx', 'csv', 'pdf', 'docx']}
+                  disabled={!institutionReport || institutionReport.students.length === 0}
+                  disabledReason={!institutionReport || institutionReport.students.length === 0 ? t('reports.noData') : ''}
+                  onExport={async format => {
+                    if (format === 'xlsx') await exportInstitutionXlsx(db, institutionId, lang, reportOptions)
+                    else if (format === 'docx') await exportInstitutionDocx(db, institutionId, lang, reportOptions)
+                    else if (format === 'pdf') await exportInstitutionPdf(db, institutionId, lang, reportOptions)
+                    else exportInstitutionCsv(db, institutionId, lang, reportOptions)
+                  }}
+                />
               ) : null}
             </div>
           </Card>

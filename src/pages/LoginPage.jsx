@@ -36,9 +36,8 @@ export default function LoginPage() {
     if (!result.ok) {
       const code = String(result.error || '')
       const isCredentialFailure = ['invalid_credentials', 'invalid_grant', 'email_not_confirmed'].includes(code)
-      setError(isCredentialFailure
-        ? t('auth.invalid')
-        : `${t('auth.loginFailed')} ${String(result.message || code || 'unknown_error').slice(0, 240)}`)
+      if (!isCredentialFailure) console.error('Login failed:', result.error, result.message)
+      setError(isCredentialFailure ? t('auth.invalid') : t('auth.loginFailed'))
     }
   }
 
@@ -73,7 +72,7 @@ export default function LoginPage() {
   return (
     <div className="login-shell">
       <div className="login-brand">
-        <div className="brand-mark"><Activity size={28} /></div>
+        <div className="brand-mark"><img src="/icon-192.png" alt="" aria-hidden="true" className="brand-mark-img" /></div>
         <h1>{t('app.name')}</h1>
         <p>{t('app.tagline')}</p>
         <div className="login-langs">

@@ -1,10 +1,13 @@
 // Single source of truth for the PERFORMANCE SPORTIVE permission model.
 //
 // Official roles (2026-11-22):
-//   platform_owner - the single platform owner. It has NO automatic access to
-//                 institutional records, private coach notebooks or
-//                 conversations. Explicit institution access and an active
-//                 institution scope are always required.
+//   platform_owner - the single platform owner. It has platform-wide READ
+//                 visibility over every institution (directory, sections,
+//                 users, invitations and institutional content) so it can
+//                 administer the platform without ordinary memberships. This
+//                 visibility is not a blanket write grant: institutional
+//                 mutations still require the role/permission checks below and
+//                 the private coach notebook remains owner-only.
 //   director    - institution-level management, including training years,
 //                 BARÈME SUR 20, programs, official results and cancellations.
 //   admin       - institutional data operations; read-only on training years.
@@ -72,8 +75,7 @@ export const PERMISSIONS = Object.freeze({
     'platform.invitations.write',
     'platform.audit.read',
     'reports.view',
-    'years.view',
-    'programs.write'
+    'years.view'
   ]),
   director: Object.freeze(DIRECTOR_PERMISSIONS),
   admin: Object.freeze(ADMIN_PERMISSIONS),
@@ -129,18 +131,18 @@ export function isPlatformOwner(user) {
 export const isPlatformSupervisor = isPlatformOwner
 
 /**
- * Return true only when `user` is explicitly authorised for `institutionId`.
- * The platform owner receives no implicit access to private institutional records.
+ * Return true only when `user` is authorised for `institutionId`.
+ *
+ * Institution roles are pinned to their own institution. The Platform Owner
+ * has read visibility over all institutions in the platform snapshot; this is
+ * read visibility, not a write grant. Mutation scope is enforced separately.
  */
 export function canAccessInstitution(user, institutionId, override = null) {
   if (!isMembershipActive(user) || !institutionId) return false
   const role = normalizeRole(user.role)
   if (isInstitutionRole(user)) return user.institutionId === institutionId
   if (isPlatformOwner(user)) {
-    const explicit = Array.isArray(user.institutionAccess) ? user.institutionAccess : []
-    const known = Array.isArray(user.knownInstitutionIds) ? user.knownInstitutionIds : []
-    const allowed = explicit.includes(institutionId) || known.includes(institutionId)
-    return allowed && (!override || override === institutionId)
+    return !override || override === institutionId
   }
   return false
 }
@@ -148,6 +150,12 @@ export function canAccessInstitution(user, institutionId, override = null) {
 /**
  * Resolve the institution for a domain mutation. Client-supplied institution
  * IDs are never trusted for institution-scoped roles.
+ *
+ * Platform Owner read visibility over every institution is deliberately NOT a
+ * write grant. Only institutions present in `institutionAccess` (explicit
+ * grants plus institutions created by the owner) may receive mutations. This
+ * mirrors the server-side split between `can_access_institution` and
+ * `role_for_institution`/`has_permission`.
  */
 export function mutationInstitutionId(user, requestedId = null, override = null) {
   if (!isMembershipActive(user)) return null
@@ -158,16 +166,33 @@ export function mutationInstitutionId(user, requestedId = null, override = null)
   }
   if (role === 'platform_owner' && isPlatformOwner(user)) {
     const target = override || requestedId
+    const explicit = Array.isArray(user.institutionAccess) ? user.institutionAccess : []
+    if (!target || !explicit.includes(target)) return null
     return canAccessInstitution(user, target, override) ? target : null
   }
   return null
 }
 
-export function visibleInstitutionIds(user) {
+/**
+ * Resolve the institutions visible to a user.
+ *
+ * When the authoritative platform snapshot is supplied, the Platform Owner
+ * sees every institution in that snapshot. Without a snapshot the function
+ * falls back to the owner's known/explicit scope so pure permission helpers
+ * remain deterministic in tests and in pre-load states.
+ */
+export function visibleInstitutionIds(user, institutions = null) {
   if (!isMembershipActive(user)) return []
   const role = normalizeRole(user.role)
   if (isInstitutionRole(user)) return user.institutionId ? [user.institutionId] : []
   if (role === 'platform_owner' && isPlatformOwner(user)) {
+    if (Array.isArray(institutions)) {
+      return Array.from(new Set(
+        institutions
+          .map(item => (typeof item === 'string' ? item : item?.id))
+          .filter(Boolean)
+      ))
+    }
     const explicit = Array.isArray(user.institutionAccess) ? user.institutionAccess : []
     const known = Array.isArray(user.knownInstitutionIds) ? user.knownInstitutionIds : []
     return Array.from(new Set([...explicit, ...known]))

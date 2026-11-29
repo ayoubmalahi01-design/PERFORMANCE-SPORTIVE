@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import {
-  Building2, Database, Globe2, Plus, RotateCcw, ShieldCheck, UserPlus, Users
+  Building2, Database, Globe2, Mail, Plus, RotateCcw, ShieldCheck, UserPlus, Users
 } from 'lucide-react'
 import { useApp } from '../context/AppContext.jsx'
 import {
@@ -36,7 +36,7 @@ function logoMimeFor(file) {
 
 export default function SettingsPage() {
   const {
-    db, user, institutionId, institution, lang, setLang, t, mutate, refresh,
+    db, user, institutionId, institution, lang, setLang, t, mutate, refresh, navigate,
     createInstitution,
     toast, canDo, backendStatus, institutionOverride, setInstitutionOverride,
     visibleInstitutions, institutionLoadError, sendInvitation, manageInvitation, manageAccount, supabaseClient
@@ -235,6 +235,11 @@ export default function SettingsPage() {
     setLogoBusy(false)
   }
 
+  const selectedAccessTarget = platformOwners.find(item => item.id === accessUserId) || user
+  const derivedAccessIds = new Set(Array.isArray(selectedAccessTarget?.createdInstitutionIds)
+    ? selectedAccessTarget.createdInstitutionIds
+    : (db.institutions || []).filter(item => item.created_by === selectedAccessTarget?.id).map(item => item.id))
+
   const grantAccess = async event => {
     event.preventDefault()
     setAccessError('')
@@ -242,14 +247,20 @@ export default function SettingsPage() {
       setAccessError(t('errors.forbidden'))
       return
     }
+    const desired = new Set(accessInstitutionIds)
+    // Created/owned institutions remain accessible through backend ownership rules;
+    // never claim a checkbox revokes them.
+    for (const id of derivedAccessIds) desired.add(id)
+
     if (supabaseClient) {
       try {
-        const desired = new Set(accessInstitutionIds)
-        const current = new Set(user.institutionAccess || [])
+        const explicitCurrent = new Set(Array.isArray(user.explicitInstitutionAccess) ? user.explicitInstitutionAccess : (user.institutionAccess || []))
         for (const institutionItem of db.institutions || []) {
-          const wasGranted = current.has(institutionItem.id)
+          const wasExplicit = explicitCurrent.has(institutionItem.id)
           const shouldGrant = desired.has(institutionItem.id)
-          if (wasGranted === shouldGrant) continue
+          if (wasExplicit === shouldGrant) continue
+          // Skip no-op revokes for derived-only access.
+          if (!shouldGrant && derivedAccessIds.has(institutionItem.id) && !wasExplicit) continue
           const { error } = await supabaseClient.schema('app').rpc('platform_owner_set_institution_access', {
             p_institution_id: institutionItem.id,
             p_granted: shouldGrant
@@ -265,7 +276,7 @@ export default function SettingsPage() {
       return
     }
     const result = await mutate((draft, actor) => updateUserInstitutionAccess(
-      draft, actor, accessUserId, accessInstitutionIds
+      draft, actor, accessUserId, Array.from(desired)
     ))
     if (result.ok) {
       await refresh()
@@ -439,18 +450,24 @@ export default function SettingsPage() {
               </Field>
               <Field label={t('settings.accessInstitutions')}>
                 <div>
-                  {(db.institutions || []).map(item => (
-                    <label key={item.id} style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 4 }}>
-                      <input
-                        type="checkbox"
-                        checked={accessInstitutionIds.includes(item.id)}
-                        onChange={e => setAccessInstitutionIds(current => (
-                          e.target.checked ? [...current, item.id] : current.filter(id => id !== item.id)
-                        ))}
-                      />
-                      <span>{institutionName(item, lang)}</span>
-                    </label>
-                  ))}
+                  {(db.institutions || []).map(item => {
+                    const derived = derivedAccessIds.has(item.id)
+                    const checked = derived || accessInstitutionIds.includes(item.id)
+                    return (
+                      <label key={item.id} style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 4, opacity: derived ? 0.85 : 1 }}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={derived}
+                          onChange={e => setAccessInstitutionIds(current => (
+                            e.target.checked ? [...current, item.id] : current.filter(id => id !== item.id)
+                          ))}
+                        />
+                        <span>{institutionName(item, lang)}</span>
+                        {derived ? <span className="muted small">({t('settings.accessDerived')})</span> : null}
+                      </label>
+                    )
+                  })}
                 </div>
               </Field>
               <Button type="submit" icon={ShieldCheck} disabled={!accessUserId}>{t('settings.grantAccess')}</Button>
@@ -538,6 +555,11 @@ export default function SettingsPage() {
       </div>
 
       <Card title={t('invitations.title')} subtitle={t('invitations.subtitle')}>
+        {user.role === 'platform_owner' ? (
+          <div className="toolbar">
+            <Button variant="ghost" size="sm" icon={Mail} onClick={() => navigate('platformInvitations')}>{t('platform.openInvitations')}</Button>
+          </div>
+        ) : null}
         {canInvite ? (
           <form className="form-grid" onSubmit={submitInvitation}>
             <Field label={t('settings.userName')} required>

@@ -8,8 +8,8 @@
 import { getBackendStatus, getSupabase, isSupabaseMode } from '../supabaseClient.js'
 import { getContext } from './authService.js'
 import { createRepositories } from './repositories.js'
-import { requireClient } from './errors.js'
-import { normalizeRole } from '../permissions.js'
+import { requireClient, unwrap } from './errors.js'
+import { normalizeRole, PLATFORM_OWNER_EMAIL, PLATFORM_OWNER_USER_ID } from '../permissions.js'
 import { normalizeDB, prepareInstitution } from '../db.js'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -217,6 +217,29 @@ const TABLES = [
 
 const CONFIG_BY_DOMAIN = new Map(TABLES.map(config => [config.domain, config]))
 
+// Tables that carry institution operational/private data. Platform Owner must not
+// receive these rows before an institution is explicitly selected, and must only
+// receive the selected institution's rows afterwards. Institution directory rows
+// (`institutions`) remain visible platform-wide.
+const OPERATIONAL_DOMAINS = new Set([
+  'sections', 'trainingYears', 'tests', 'sur20Barmes', 'barmes', 'students', 'notes',
+  'results', 'resultStatusHistory', 'attendance', 'sessions', 'rehabHandled',
+  'hooper', 'measurements', 'testCancellations', 'conversations', 'messages',
+  'programs', 'coachNotebook', 'yearHistoryArchives', 'programHistoryArchives',
+  'ambiguousBarmeCleanupLog'
+])
+
+// Audit entities safe to expose in the platform-owner general snapshot. Mirrors the
+// platform audit redaction boundary used by db.platformAuditFor().
+const PLATFORM_AUDIT_ENTITIES = new Set(['database', 'institution'])
+
+function isPlatformOwnerContext(context, profile) {
+  const email = String(profile?.email || context?.email || '').toLowerCase()
+  const id = profile?.id || context?.user_id || context?.id || null
+  const role = normalizeRole(context?.role || profile?.platform_role || profile?.role)
+  return role === 'platform_owner' && email === PLATFORM_OWNER_EMAIL && id === PLATFORM_OWNER_USER_ID
+}
+
 function applyOverride(target, sourceKey, override, value) {
   if (typeof override === 'function') {
     const mapped = override(value)
@@ -331,16 +354,14 @@ function mapUser({ authUser, profile, context, memberships, accessRows, institut
   const platformOwner = role === 'platform_owner'
     && email === 'ayoubmalleh772@gmail.com'
     && authUser.id === 'beb2a281-9927-4de3-a791-5d734efe84c4'
-  // Platform Owner: institutions returned by the RLS-filtered snapshot are
-  // within management scope. Including them keeps the selector/manage flows
-  // working even when legacy rows lack created_by/explicit access metadata;
-  // database RLS/RPCs remain the authoritative write gate.
+  // Platform Owner: read visibility covers all institutions in the platform
+  // snapshot, but mutation scope remains explicit (grants/created-by). Do not
+  // promote snapshot/context-visible institutions into institutionAccess; that
+  // would blur the server-side read/write split.
   const snapshotInstitutions = platformOwner ? (institutions || []).map(item => item.id).filter(Boolean) : []
   const institutionAccess = Array.from(new Set([
     ...explicitAccess,
-    ...createdAccess,
-    ...contextInstitutions,
-    ...snapshotInstitutions
+    ...createdAccess
   ].filter(Boolean)))
   const institutionId = membership?.institution_id || institutionAccess[0] || contextInstitutions[0] || null
   return {
@@ -386,7 +407,7 @@ export function isRemotePersistenceEnabled() {
   return isSupabaseMode()
 }
 
-export async function loadSnapshot() {
+export async function loadSnapshot(options = {}) {
   if (!isSupabaseMode()) throw new Error('supabase_mode_required')
   const client = requireClient(getSupabase())
   const repos = createRepositories(client)
@@ -397,7 +418,47 @@ export async function loadSnapshot() {
   if (!authData?.user) return { db: null, user: null, context: null, status: await getBackendStatus() }
 
   const context = await getContext()
-  const tableRequests = Object.fromEntries(await Promise.all(TABLES.map(async config => [config.domain, repos.selectTable(config.table)])))
+  const contextRole = normalizeRole(context?.role)
+  const authEmail = String(authData.user.email || '').toLowerCase()
+  const isPO = contextRole === 'platform_owner'
+    || (contextRole === 'supervisor' && authEmail === PLATFORM_OWNER_EMAIL && authData.user.id === PLATFORM_OWNER_USER_ID)
+  const requestedScope = typeof options.institutionId === 'string' && options.institutionId ? options.institutionId : null
+  // Platform Owner: no institution selected => platform-only snapshot. Selected
+  // institution => only that institution's operational data. Non-PO keeps existing behavior.
+  const poScoped = isPO
+  const scopeInstitutionId = poScoped ? requestedScope : null
+
+  const tableRequests = Object.fromEntries(await Promise.all(TABLES.map(async config => {
+    // Never fetch invitation token hashes into the browser snapshot.
+    const columns = config.table === 'invitations'
+      ? 'id,institution_id,email,name,role,invited_by,invited_by_name,status,created_at,expires_at,accepted_at,cancelled_at,last_sent_at,resend_count,updated_at'
+      : '*'
+    if (poScoped && OPERATIONAL_DOMAINS.has(config.domain)) {
+      if (!scopeInstitutionId) return [config.domain, []]
+      // Private coach notebooks remain owner-only; never expose them in PO snapshots.
+      if (config.domain === 'coachNotebook') return [config.domain, []]
+      if (config.domain === 'audit') {
+        const [institutionRows, platformRows] = await Promise.all([
+          unwrap(client.from(config.table).select(columns).eq('institution_id', scopeInstitutionId).in('entity_type', [...PLATFORM_AUDIT_ENTITIES])),
+          unwrap(client.from(config.table).select(columns).is('institution_id', null).in('entity_type', [...PLATFORM_AUDIT_ENTITIES]))
+        ])
+        const seen = new Set()
+        const merged = []
+        for (const row of [...(institutionRows || []), ...(platformRows || [])]) {
+          if (!row?.id || seen.has(row.id)) continue
+          seen.add(row.id)
+          merged.push(row)
+        }
+        return [config.domain, merged]
+      }
+      return [config.domain, await unwrap(client.from(config.table).select(columns).eq('institution_id', scopeInstitutionId))]
+    }
+    if (poScoped && config.domain === 'audit' && !scopeInstitutionId) {
+      const query = client.from(config.table).select(columns).in('entity_type', [...PLATFORM_AUDIT_ENTITIES])
+      return [config.domain, await unwrap(query)]
+    }
+    return [config.domain, await repos.selectTable(config.table, columns)]
+  })))
   const membershipRows = await repos.selectTable('institution_memberships')
   const accessRows = await repos.selectTable('supervisor_institution_access')
   const profileRows = await repos.selectTable('profiles')
@@ -435,16 +496,30 @@ export async function loadSnapshot() {
         ...fromRemote({
           from: { full_name: 'name', created_at: 'createdAt', updated_at: 'updatedAt' }
         }, row),
-        role: (row.platform_role || row.role || membership?.role) === 'supervisor'
-          ? (String(row.email || '').toLowerCase() === 'ayoubmalleh772@gmail.com' && row.id === 'beb2a281-9927-4de3-a791-5d734efe84c4' ? 'platform_owner' : (membership?.role || 'coach'))
-          : normalizeRole(row.platform_role || row.role || membership?.role),
+        role: (() => {
+          const rawRole = row.platform_role || row.role || membership?.role
+          if (rawRole === 'supervisor') {
+            return String(row.email || '').toLowerCase() === PLATFORM_OWNER_EMAIL && row.id === PLATFORM_OWNER_USER_ID
+              ? 'platform_owner'
+              : (membership?.role || 'coach')
+          }
+          return normalizeRole(rawRole)
+        })(),
         accountStatus: row.account_status || 'active',
-        membershipStatus: row.account_status === 'suspended' || row.account_status === 'deleted' ? 'rejected' : (membership?.status
-          || ((row.platform_role || row.role) === 'platform_owner' || ((row.platform_role || row.role) === 'supervisor' && String(row.email || '').toLowerCase() === 'ayoubmalleh772@gmail.com' && row.id === 'beb2a281-9927-4de3-a791-5d734efe84c4') ? 'active' : 'pending')),
+        membershipStatus: row.account_status === 'suspended' || row.account_status === 'deleted'
+          ? 'rejected'
+          : (membership?.status
+            || ((() => {
+              const rawRole = row.platform_role || row.role
+              return rawRole === 'platform_owner'
+                || (rawRole === 'supervisor' && String(row.email || '').toLowerCase() === PLATFORM_OWNER_EMAIL && row.id === PLATFORM_OWNER_USER_ID)
+            })() ? 'active' : 'pending')),
         suspendedAt: row.suspended_at || null,
         deletedAt: row.deleted_at || null,
         institutionId: membership?.institution_id || (accessByUser.get(row.id) || [])[0]
           || (createdInstitutionsByUser.get(row.id) || [])[0] || null,
+        explicitInstitutionAccess: Array.from(new Set(accessByUser.get(row.id) || [])),
+        createdInstitutionIds: Array.from(new Set(createdInstitutionsByUser.get(row.id) || [])),
         institutionAccess: Array.from(new Set([
           ...(accessByUser.get(row.id) || []),
           ...(createdInstitutionsByUser.get(row.id) || [])
@@ -576,7 +651,7 @@ async function persistDerivedRows(repos, draft, previous) {
   if (readRows.length) await repos.insertRows('message_reads', readRows)
 }
 
-export async function persistMutations(draft, previous) {
+export async function persistMutations(draft, previous, options = {}) {
   if (!isSupabaseMode()) throw new Error('supabase_mode_required')
   const client = requireClient(getSupabase())
   const repos = createRepositories(client)
@@ -610,12 +685,12 @@ export async function persistMutations(draft, previous) {
         row.deletionPending && !before?.deletionPending
       )
       for (const { row } of deletionRequests) await repos.requestYearDeletion(row.id)
-      const ordinaryChanges = changed.filter(({ row, previous: before }) =>
+      const regularChanges = changed.filter(({ row, previous: before }) =>
         !(row.deletionPending && !before?.deletionPending)
       )
       for (const id of removed) await repos.permanentlyDeleteYear(id, 'PERMANENT_DELETE')
-      if (ordinaryChanges.length) {
-        await repos.upsertRows(config.table, ordinaryChanges.map(({ row, previous: before }) =>
+      if (regularChanges.length) {
+        await repos.upsertRows(config.table, regularChanges.map(({ row, previous: before }) =>
           toRemote(config, row, before ? toRemote(config, before) : null)
         ))
       }
@@ -681,7 +756,7 @@ export async function persistMutations(draft, previous) {
   }
 
   await persistDerivedRows(repos, draft, previous || {})
-  return loadSnapshot()
+  return loadSnapshot(options)
 }
 
 export async function persistProfileName(fullName) {

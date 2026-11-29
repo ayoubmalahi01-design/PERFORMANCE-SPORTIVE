@@ -118,7 +118,7 @@ export async function buildXlsx(sheets) {
     '<font><b/><sz val="11"/><name val="Calibri"/></font>',
     '<font><b/><sz val="14"/><name val="Calibri"/></font>',
     '</fonts>',
-    '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>',
+    '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8EFEA"/><bgColor indexed="64"/></patternFill></fill></fills>',
     '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/><diagonal/></border></borders>',
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>',
     '<cellXfs count="5">',
@@ -126,7 +126,7 @@ export async function buildXlsx(sheets) {
     '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"><alignment vertical="center" wrapText="1"/></xf>',
     '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"><alignment vertical="center"/></xf>',
     '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>',
-    '<xf numFmtId="0" fontId="1" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1"><alignment vertical="center" wrapText="1"/></xf>',
+    '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment vertical="center" wrapText="1"/></xf>',
     '</cellXfs>',
     '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>',
     '</styleSheet>'
@@ -152,8 +152,20 @@ export async function buildXlsx(sheets) {
     const rows = sheet.rows || []
     const headerRows = sheet.headerRows || 0
     const titleRows = sheet.titleRows || 0
-    const widths = sheet.widths || []
     const maxCols = rows.reduce((max, row) => Math.max(max, row.length), 1)
+    // Derive readable widths from the actual content when the caller did not
+    // provide them. Student names must never be clipped by a fixed width.
+    const widths = (sheet.widths && sheet.widths.length)
+      ? sheet.widths
+      : Array.from({ length: maxCols }, (_, columnIndex) => {
+        let max = 10
+        for (const row of rows) {
+          const cell = row?.[columnIndex]
+          if (cell === null || cell === undefined) continue
+          max = Math.max(max, String(cell).length)
+        }
+        return Math.min(Math.max(max + 2, 10), 48)
+      })
 
     const colsXml = widths.length
       ? `<cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${Number(w) || 14}" customWidth="1"/>`).join('')}</cols>`
@@ -175,16 +187,30 @@ export async function buildXlsx(sheets) {
 
     const lastRow = Math.max(rows.length, 1)
     const dimension = `A1:${colLetter(Math.max(maxCols - 1, 0))}${lastRow}`
-    const view = `<sheetViews><sheetView workbookViewId="0"${sheet.rtl ? ' rightToLeft="1"' : ''}/></sheetViews>`
+    const freezeRows = Math.max(0, Math.min(Number(sheet.freezeRows) || 0, rows.length))
+    const pane = freezeRows > 0
+      ? `<pane ySplit="${freezeRows}" topLeftCell="A${freezeRows + 1}" activePane="bottomLeft" state="frozen"/>`
+      : ''
+    const view = `<sheetViews><sheetView workbookViewId="0"${sheet.rtl ? ' rightToLeft="1"' : ''}>${pane}</sheetView></sheetViews>`
+    const autoFilter = sheet.autoFilter && rows.length > 1
+      ? `<autoFilter ref="A${Math.min(titleRows + 1, rows.length)}:${colLetter(Math.max(maxCols - 1, 0))}${rows.length}"/>`
+      : ''
+    const sheetPr = sheet.landscape ? '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' : ''
+    const pageSetup = sheet.landscape
+      ? '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.2" footer="0.2"/><pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/>'
+      : ''
 
     zip.file(`xl/worksheets/sheet${index + 1}.xml`, [
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
       '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">',
+      sheetPr,
       `<dimension ref="${dimension}"/>`,
       view,
       '<sheetFormatPr defaultRowHeight="15"/>',
       colsXml,
       `<sheetData>${sheetData}</sheetData>`,
+      autoFilter,
+      pageSetup,
       '</worksheet>'
     ].join(''))
   })
@@ -218,47 +244,50 @@ function paragraphXml(text, { style = null, bold = false, size = 22, align = nul
   return `<w:p><w:pPr>${pPr}</w:pPr>${text === '' ? '' : runXml(text, { bold, size })}</w:p>`
 }
 
-function tableXml(block) {
+function tableXml(block, rtl = true) {
   const headers = block.headers || []
   const rows = block.rows || []
   const cols = Math.max(headers.length, ...rows.map(r => r.length), 1)
   const width = Math.floor(9000 / cols)
   const grid = Array.from({ length: cols }, () => `<w:gridCol w:w="${width}"/>`).join('')
   const headerRow = headers.length
-    ? `<w:tr>${headers.map(h => `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/><w:shd w:val="clear" w:fill="E8EFEA"/></w:tcPr>${paragraphXml(String(h), { bold: true, bidi: true })}</w:tc>`).join('')}</w:tr>`
+    ? `<w:tr>${headers.map(h => `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/><w:shd w:val="clear" w:fill="E8EFEA"/></w:tcPr>${paragraphXml(String(h), { bold: true, bidi: rtl })}</w:tc>`).join('')}</w:tr>`
     : ''
   const bodyRows = rows.map(row => {
     const cells = []
     for (let i = 0; i < cols; i++) {
       const value = row[i]
-      cells.push(`<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/></w:tcPr>${paragraphXml(value === null || value === undefined ? '' : String(value), { bidi: true })}</w:tc>`)
+      cells.push(`<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/></w:tcPr>${paragraphXml(value === null || value === undefined ? '' : String(value), { bidi: rtl })}</w:tc>`)
     }
     return `<w:tr>${cells.join('')}</w:tr>`
   }).join('')
-  return `<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="0" w:type="auto"/><w:bidiVisual/><w:tblLook w:val="04A0"/></w:tblPr><w:tblGrid>${grid}</w:tblGrid>${headerRow}${bodyRows}</w:tbl>`
+  return `<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="0" w:type="auto"/>${rtl ? '<w:bidiVisual/>' : ''}<w:tblLook w:val="04A0"/></w:tblPr><w:tblGrid>${grid}</w:tblGrid>${headerRow}${bodyRows}</w:tbl>`
 }
 
 /**
- * @param {{title:string, subtitle?:string, blocks:Array<object>, rtl?:boolean}} doc
+ * @param {{title:string, subtitle?:string, blocks:Array<object>, rtl?:boolean, landscape?:boolean}} doc
  * @returns {Promise<Uint8Array>}
  */
 export async function buildDocx(doc) {
   const zip = new JSZip()
   const blocks = doc.blocks || []
+  // Arabic-first is the historical default; pass rtl:false for French/LTR
+  // documents so paragraphs and tables are not forced right-to-left.
+  const rtl = doc.rtl === undefined || doc.rtl === null ? true : Boolean(doc.rtl)
 
   const body = blocks.map(block => {
     if (!block) return ''
     if (block.type === 'heading') {
-      return paragraphXml(block.text, { style: block.level === 2 ? 'Heading2' : 'Heading1', bold: true, size: block.level === 2 ? 26 : 30, bidi: true })
+      return paragraphXml(block.text, { style: block.level === 2 ? 'Heading2' : 'Heading1', bold: true, size: block.level === 2 ? 26 : 30, bidi: rtl })
     }
     if (block.type === 'paragraph') {
-      return paragraphXml(block.text, { size: 22, bidi: true })
+      return paragraphXml(block.text, { size: 22, bidi: rtl })
     }
     if (block.type === 'small') {
-      return paragraphXml(block.text, { size: 18, color: '666666', bidi: true })
+      return paragraphXml(block.text, { size: 18, color: '666666', bidi: rtl })
     }
     if (block.type === 'table') {
-      return tableXml(block)
+      return tableXml(block, rtl)
     }
     if (block.type === 'spacer') {
       return paragraphXml('', {})
@@ -270,10 +299,10 @@ export async function buildDocx(doc) {
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
     '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">',
     '<w:body>',
-    paragraphXml(doc.title || 'Performance Sportive', { style: 'Title', bold: true, size: 36, bidi: true }),
-    doc.subtitle ? paragraphXml(doc.subtitle, { size: 20, color: '555555', bidi: true }) : '',
+    paragraphXml(doc.title || 'Performance Sportive', { style: 'Title', bold: true, size: 36, bidi: rtl }),
+    doc.subtitle ? paragraphXml(doc.subtitle, { size: 20, color: '555555', bidi: rtl }) : '',
     body,
-    '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="708" w:footer="708" w:gutter="0"/><w:bidi/><w:rtlGutter/></w:sectPr>',
+    `<w:sectPr><w:pgSz w:w="${doc.landscape ? 16838 : 11906}" w:h="${doc.landscape ? 11906 : 16838}"${doc.landscape ? ' w:orient="landscape"' : ''}/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="708" w:footer="708" w:gutter="0"/>${rtl ? '<w:bidi/><w:rtlGutter/>' : ''}</w:sectPr>`,
     '</w:body></w:document>'
   ].join('')
 
@@ -473,7 +502,14 @@ export async function buildTextPdf(input = {}, options = {}) {
     ? Boolean(doc.rtl)
     : (options.rtl !== undefined && options.rtl !== null ? Boolean(options.rtl) : lang === 'ar')
   const direction = rtl ? 'rtl' : 'ltr'
-  const contentWidth = PDF_PAGE_WIDTH - PDF_MARGIN * 2
+  // Landscape documents simply swap the page dimensions. This is used for
+  // wide result/attendance tables so columns are never clipped.
+  const landscape = doc.landscape !== undefined && doc.landscape !== null
+    ? Boolean(doc.landscape)
+    : Boolean(options.landscape)
+  const pageWidth = landscape ? PDF_PAGE_HEIGHT : PDF_PAGE_WIDTH
+  const pageHeight = landscape ? PDF_PAGE_WIDTH : PDF_PAGE_HEIGHT
+  const contentWidth = pageWidth - PDF_MARGIN * 2
 
   const fontBytes = await getFontBytes()
   const pdfDoc = await PDFDocument.create()
@@ -495,12 +531,12 @@ export async function buildTextPdf(input = {}, options = {}) {
   let cursorY = 0
 
   const drawHeader = target => {
-    const baseY = PDF_PAGE_HEIGHT - PDF_MARGIN
+    const baseY = pageHeight - PDF_MARGIN
     let textWidth = contentWidth
     if (logo) {
       const size = 34
       target.drawImage(logo, {
-        x: PDF_PAGE_WIDTH - PDF_MARGIN - size,
+        x: pageWidth - PDF_MARGIN - size,
         y: baseY - size,
         width: size,
         height: size
@@ -521,17 +557,17 @@ export async function buildTextPdf(input = {}, options = {}) {
     }
     target.drawLine({
       start: { x: PDF_MARGIN, y: baseY - 46 },
-      end: { x: PDF_PAGE_WIDTH - PDF_MARGIN, y: baseY - 46 },
+      end: { x: pageWidth - PDF_MARGIN, y: baseY - 46 },
       thickness: 0.7,
       color: PDF_COLORS.line
     })
   }
 
   const beginPage = () => {
-    page = pdfDoc.addPage([PDF_PAGE_WIDTH, PDF_PAGE_HEIGHT])
+    page = pdfDoc.addPage([pageWidth, pageHeight])
     pages.push(page)
     drawHeader(page)
-    cursorY = PDF_PAGE_HEIGHT - PDF_MARGIN - 60
+    cursorY = pageHeight - PDF_MARGIN - 60
   }
 
   const ensureSpace = needed => {
@@ -586,7 +622,7 @@ export async function buildTextPdf(input = {}, options = {}) {
       }
       page.drawLine({
         start: { x: PDF_MARGIN, y: bottom },
-        end: { x: PDF_PAGE_WIDTH - PDF_MARGIN, y: bottom },
+        end: { x: pageWidth - PDF_MARGIN, y: bottom },
         thickness: 0.5,
         color: PDF_COLORS.line
       })
@@ -667,7 +703,7 @@ export async function buildTextPdf(input = {}, options = {}) {
     const second = rtl ? generated : pageLabel
     target.drawLine({
       start: { x: PDF_MARGIN, y: PDF_FOOTER_Y + 14 },
-      end: { x: PDF_PAGE_WIDTH - PDF_MARGIN, y: PDF_FOOTER_Y + 14 },
+      end: { x: pageWidth - PDF_MARGIN, y: PDF_FOOTER_Y + 14 },
       thickness: 0.5,
       color: PDF_COLORS.line
     })
@@ -699,7 +735,14 @@ export async function downloadPdf(blocks, filename, options = {}) {
 
 export function buildCsv(rows) {
   const esc = value => {
-    const s = value === null || value === undefined ? '' : String(value)
+    let s = value === null || value === undefined ? '' : String(value)
+    // CSV formula injection guard: text that Excel could execute is prefixed
+    // with an apostrophe. Numeric-looking strings (e.g. "-2.5") stay intact.
+    if (typeof value === 'string'
+      && /^[=+\-@\t\r]/.test(s)
+      && !/^[+-]?\d+(?:[.,]\d+)?$/.test(s)) {
+      s = `'${s}`
+    }
     return /[",\n\r;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
   }
   return '\uFEFF' + (rows || []).map(row => row.map(esc).join(',')).join('\r\n')

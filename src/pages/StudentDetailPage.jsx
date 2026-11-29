@@ -4,15 +4,16 @@ import {
   HeartPulse, Plus, Ruler, TrendingUp, UserRound
 } from 'lucide-react'
 import { useApp } from '../context/AppContext.jsx'
-import { computeBmi, formatScore, hooperTotal, todayISO } from '../lib/calc.js'
+import { compareBmiMeasurements, computeBmi, formatScore, hooperTotal, todayISO } from '../lib/calc.js'
 import {
   activeTestsFor, addHooper, addMeasurement, addStudentNote, cancelledTestsFor,
   sectionName, studentById, studentName, studentSummary
 } from '../lib/db.js'
 import {
-  classificationLabel, exportStudentCsv, exportStudentDocx, exportStudentXlsx,
+  classificationLabel, exportStudentCsv, exportStudentDocx, exportStudentPdf, exportStudentXlsx,
   reasonLabel, statusLabel, testLabel
 } from '../lib/reports.js'
+import ExportMenu from '../components/ExportMenu.jsx'
 import { BarChart, LineChart } from '../components/charts.jsx'
 import {
   Badge, Button, Card, Empty, Field, Input, PageHeader, Select, Stat, Tabs
@@ -83,6 +84,8 @@ export default function StudentDetailPage() {
   const perf = summary.performance
   const latestHooper = summary.hooper[0]
   const latestMeasurement = summary.measurements[0]
+  const previousMeasurement = summary.measurements[1] || null
+  const bmiComparison = latestMeasurement ? compareBmiMeasurements(latestMeasurement, previousMeasurement) : { status: 'insufficient' }
   const hooperPreview = hooperTotal({
     sleep: Number(hooperForm.sleep),
     fatigue: Number(hooperForm.fatigue),
@@ -137,21 +140,16 @@ export default function StudentDetailPage() {
   }
 
   const runExport = async kind => {
-    try {
-      const options = {
-        trainingYearId: selectedYearId,
-        actor: user,
-        override: institutionOverride,
-        institutionId: student.institutionId
-      }
-      if (kind === 'xlsx') await exportStudentXlsx(db, student, lang, options)
-      if (kind === 'docx') await exportStudentDocx(db, student, lang, options)
-      if (kind === 'csv') exportStudentCsv(db, student, lang, options)
-      toast(t('reports.exported'))
-    } catch (error) {
-      console.error(error)
-      toast(t('reports.exportError'), 'error')
+    const options = {
+      trainingYearId: selectedYearId,
+      actor: user,
+      override: institutionOverride,
+      institutionId: student.institutionId
     }
+    if (kind === 'xlsx') await exportStudentXlsx(db, student, lang, options)
+    else if (kind === 'docx') await exportStudentDocx(db, student, lang, options)
+    else if (kind === 'pdf') await exportStudentPdf(db, student, lang, options)
+    else if (kind === 'csv') exportStudentCsv(db, student, lang, options)
   }
 
   const level7Pending = t('hooper.levelPending')
@@ -165,11 +163,10 @@ export default function StudentDetailPage() {
           <div className="row-actions">
             <Button variant="ghost" icon={ArrowLeft} onClick={() => navigate('students')}>{t('common.back')}</Button>
             {canDo('reports.export') ? (
-              <>
-                <Button variant="soft" icon={FileSpreadsheet} onClick={() => runExport('xlsx')}>{t('common.exportExcel')}</Button>
-                <Button variant="soft" icon={FileText} onClick={() => runExport('docx')}>{t('common.exportWord')}</Button>
-                <Button variant="soft" icon={Download} onClick={() => runExport('csv')}>{t('common.exportCsv')}</Button>
-              </>
+              <ExportMenu
+                formats={['xlsx', 'csv', 'pdf', 'docx']}
+                onExport={runExport}
+              />
             ) : null}
           </div>
         )}
@@ -387,6 +384,39 @@ export default function StudentDetailPage() {
                 <Button type="submit" icon={Plus}>{t('common.save')}</Button>
               </form>
             ) : <p className="muted">{t('errors.forbidden')}</p>}
+          </Card>
+
+          <Card title={t('measurements.bmiComparison')} className="span-2">
+            {!latestMeasurement ? <Empty text={t('measurements.insufficientData')} icon={Ruler} /> : bmiComparison.status === 'first' ? (
+              <div className="inline-summary">
+                <Badge tone="neutral">{t('measurements.firstMeasure')}</Badge>
+                <span>{t('measurements.currentBmi')}: <strong>{latestMeasurement.bmi ?? '—'}</strong></span>
+                <span>{t('common.date')}: {latestMeasurement.date}</span>
+              </div>
+            ) : (
+              <div className="bmi-comparison-grid">
+                <div className="bmi-comparison-col">
+                  <div className="muted small">{t('measurements.previousMeasure')}</div>
+                  <div><strong>{t('common.date')}:</strong> {previousMeasurement?.date || '—'}</div>
+                  <div><strong>{t('measurements.weight')}:</strong> {previousMeasurement?.weightKg ?? '—'}</div>
+                  <div><strong>{t('measurements.height')}:</strong> {previousMeasurement?.heightCm ?? '—'}</div>
+                  <div><strong>{t('measurements.previousBmi')}:</strong> {bmiComparison.previousBmi ?? '—'}</div>
+                </div>
+                <div className="bmi-comparison-col">
+                  <div className="muted small">{t('measurements.lastMeasure')}</div>
+                  <div><strong>{t('common.date')}:</strong> {latestMeasurement?.date || '—'}</div>
+                  <div><strong>{t('measurements.weight')}:</strong> {latestMeasurement?.weightKg ?? '—'}</div>
+                  <div><strong>{t('measurements.height')}:</strong> {latestMeasurement?.heightCm ?? '—'}</div>
+                  <div><strong>{t('measurements.currentBmi')}:</strong> {bmiComparison.currentBmi ?? '—'}</div>
+                </div>
+                <div className="bmi-comparison-col">
+                  <div className="muted small">{t('measurements.variation')}</div>
+                  <div><strong>{t('measurements.absoluteDiff')}:</strong> {bmiComparison.diff > 0 ? '+' : ''}{bmiComparison.diff ?? '—'}</div>
+                  <div><strong>{t('measurements.percentChange')}:</strong> {bmiComparison.percent === null ? t('measurements.notAvailable') : `${bmiComparison.percent > 0 ? '+' : ''}${bmiComparison.percent}%`}</div>
+                  <div><Badge tone={bmiComparison.variation === 'stable' ? 'neutral' : 'info'}>{t(`measurements.${bmiComparison.variation}`)}</Badge></div>
+                </div>
+              </div>
+            )}
           </Card>
 
           <Card title={t('measurements.trend')}>

@@ -14,6 +14,8 @@ import {
 } from '../lib/student-import.js'
 import { readXlsx } from '../lib/xlsx.js'
 import { downloadXlsx } from '../lib/office.js'
+import { downloadExport, studentsExportDefinition } from '../lib/export/index.js'
+import ExportMenu from '../components/ExportMenu.jsx'
 import {
   Badge, Button, Card, Empty, Field, InlineNote, Input, Modal, PageHeader, Select
 } from '../components/ui.jsx'
@@ -48,7 +50,7 @@ function importErrorLabel(code, t) {
 }
 
 export default function StudentsPage() {
-  const { db, institutionId, lang, t, navigate, mutate, toast, canDo } = useApp()
+  const { db, institutionId, lang, t, navigate, mutate, toast, canDo, selectedYearId } = useApp()
   const [search, setSearch] = useState('')
   const [sectionFilter, setSectionFilter] = useState('')
   const [genderFilter, setGenderFilter] = useState('')
@@ -156,6 +158,24 @@ export default function StudentsPage() {
     }], 'students-import-template.xlsx')
   }
 
+  const exportStudents = async format => {
+    const institution = (db.institutions || []).find(i => i.id === institutionId)
+    const year = (db.trainingYears || []).find(y => y.id === selectedYearId)
+    const section = sections.find(s => s.id === sectionFilter)
+    const def = studentsExportDefinition({
+      students: rows.map(r => r.student),
+      sections,
+      lang,
+      institution: institution ? (lang === 'ar' ? institution.nameAr : institution.nameFr) : '',
+      year: year?.label || year?.name || '',
+      filters: [
+        section ? `${t('common.section')}: ${sectionName(section, lang)}` : '',
+        search ? `${t('common.search')}: ${search}` : ''
+      ].filter(Boolean)
+    })
+    await downloadExport(def, format)
+  }
+
   const openAdd = () => {
     setError('')
     setForm({ ...EMPTY_FORM, sectionId: sections[0]?.id || '' })
@@ -219,12 +239,24 @@ export default function StudentsPage() {
       <PageHeader
         title={t('students.title')}
         subtitle={t('students.subtitle')}
-        actions={canDo('students.write') ? (
+        actions={(
           <div className="row-actions">
-            <Button variant="soft" icon={Upload} onClick={openImport}>{t('students.import.button')}</Button>
-            <Button icon={Plus} onClick={openAdd}>{t('students.addStudent')}</Button>
+            {canDo('reports.export') ? (
+              <ExportMenu
+                formats={['xlsx', 'csv']}
+                onExport={exportStudents}
+                disabled={rows.length === 0}
+                disabledReason={rows.length === 0 ? t('common.noData') : ''}
+              />
+            ) : null}
+            {canDo('students.write') ? (
+              <>
+                <Button variant="soft" icon={Upload} onClick={openImport}>{t('students.import.button')}</Button>
+                <Button icon={Plus} onClick={openAdd}>{t('students.addStudent')}</Button>
+              </>
+            ) : null}
           </div>
-        ) : null}
+        )}
       />
 
       <Card>

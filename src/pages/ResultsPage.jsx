@@ -1,13 +1,14 @@
 import React, { useMemo, useState } from 'react'
-import { Download, FileSpreadsheet, Lock } from 'lucide-react'
+import { Lock } from 'lucide-react'
 import { useApp } from '../context/AppContext.jsx'
 import { formatScore } from '../lib/calc.js'
 import {
   listStudents, sectionName, setResultStatus, statusHistoryFor, studentName
 } from '../lib/db.js'
 import {
-  exportResultsCsv, exportResultsXlsx, testLabel
+  exportResultsCsv, exportResultsDocx, exportResultsPdf, exportResultsXlsx, testLabel
 } from '../lib/reports.js'
+import ExportMenu from '../components/ExportMenu.jsx'
 import {
   Badge, Button, Card, Empty, Field, PageHeader, Select
 } from '../components/ui.jsx'
@@ -45,14 +46,10 @@ export default function ResultsPage() {
       testKey: testFilter || null,
       trainingYearId: selectedYearId || null
     }
-    try {
-      if (kind === 'csv') exportResultsCsv(db, options)
-      else await exportResultsXlsx(db, options)
-      toast(t('reports.exported'))
-    } catch (error) {
-      console.error(error)
-      toast(error?.message === 'forbidden' ? t('errors.forbidden') : t('reports.exportError'), 'error')
-    }
+    if (kind === 'csv') exportResultsCsv(db, options)
+    else if (kind === 'xlsx') await exportResultsXlsx(db, options)
+    else if (kind === 'pdf') await exportResultsPdf(db, options)
+    else if (kind === 'docx') await exportResultsDocx(db, options)
   }
 
   const changeStatus = async (result, status) => {
@@ -68,10 +65,12 @@ export default function ResultsPage() {
         title={t('results.title')}
         subtitle={t('results.subtitle')}
         actions={canDo('reports.export') ? (
-          <div className="row-actions">
-            <Button variant="soft" icon={FileSpreadsheet} onClick={() => exportRows('xlsx')}>{t('results.export')}</Button>
-            <Button variant="ghost" icon={Download} onClick={() => exportRows('csv')}>{t('common.exportCsv')}</Button>
-          </div>
+          <ExportMenu
+            formats={['xlsx', 'csv', 'pdf', 'docx']}
+            onExport={exportRows}
+            disabled={rows.length === 0}
+            disabledReason={rows.length === 0 ? t('results.noResults') : ''}
+          />
         ) : null}
       />
 

@@ -462,13 +462,6 @@ check('security headers: CSP limits scripts, frames, objects and Supabase connec
 check('audit: Platform Owner UI uses metadata-only app.supervisor_audit compatibility RPC',
   /schema\('app'\)\.rpc\('supervisor_audit'/.test(read('src/pages/AuditPage.jsx')))
 
-
-// Cloudflare Workers Assets: a catch-all _redirects rule conflicts with
-// assets.not_found_handling = "single-page-application" (error 100324).
-check('no _redirects file in public/ (conflicts with SPA not_found_handling)', !exists('public/_redirects'))
-check('no _redirects file in dist/ after build', !exists('dist/_redirects'))
-check('wrangler.jsonc keeps SPA not_found_handling', /"not_found_handling"\s*:\s*"single-page-application"/.test(read('wrangler.jsonc')))
-
 const summary = {
   checks: results.length,
   passed: results.filter(result => result.ok && !result.skipped).length,

@@ -34,7 +34,7 @@ export default function AuditPage() {
 
     let cancelled = false
     setPlatformLoading(true)
-    supabaseClient.schema('app').rpc('supervisor_audit', {
+    supabaseClient.schema('app').rpc('platform_owner_audit', {
       p_institution_id: institutionId || null
     }).then(({ data, error }) => {
       if (cancelled) return

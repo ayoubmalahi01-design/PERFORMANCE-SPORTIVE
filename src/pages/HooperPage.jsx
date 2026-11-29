@@ -1,39 +1,35 @@
 import React, { useMemo, useState } from 'react'
 import { HeartPulse, Plus } from 'lucide-react'
 import { useApp } from '../context/AppContext.jsx'
-import { hooperIndicatorDescriptor, hooperTotal, todayISO } from '../lib/calc.js'
+import { hooperTotal, todayISO } from '../lib/calc.js'
 import {
   addHooper, listStudents, studentName, studentSummary
 } from '../lib/db.js'
 import { classificationLabel } from '../lib/reports.js'
+import { downloadExport, hooperExportDefinition } from '../lib/export/index.js'
+import ExportMenu from '../components/ExportMenu.jsx'
 import { LineChart } from '../components/charts.jsx'
 import {
   Badge, Button, Card, Empty, Field, InlineNote, Input, PageHeader, Select
 } from '../components/ui.jsx'
 
 const INDICATORS = [
-  ['sleep', 'hooper.sleep'],
-  ['fatigue', 'hooper.fatigue'],
-  ['pain', 'hooper.pain'],
-  ['stress', 'hooper.stress']
+  ['sleep', 'hooper.sleep', 'hooper.sleepDesc'],
+  ['fatigue', 'hooper.fatigue', 'hooper.fatigueDesc'],
+  ['pain', 'hooper.pain', 'hooper.painDesc'],
+  ['stress', 'hooper.stress', 'hooper.stressDesc']
 ]
 
-const DESCRIPTOR_KEYS = {
-  low: 'hooper.indicator.low',
-  moderate: 'hooper.indicator.moderate',
-  high: 'hooper.indicator.high',
-  severe: 'hooper.indicator.severe',
-  // Pain level 7 is explicitly "very severe" with the approved i18n key.
-  very_severe: 'hooper.very_severe'
-}
+const LEVELS = [1, 2, 3, 4, 5, 6, 7]
 
-function descriptorText(indicator, value, t) {
-  const descriptor = hooperIndicatorDescriptor(indicator, value)
-  return descriptor ? t(DESCRIPTOR_KEYS[descriptor] || 'common.none') : ''
+function levelDescription(indicator, value, t) {
+  const n = Number(value)
+  if (!Number.isInteger(n) || n < 1 || n > 7) return ''
+  return t(`hooper.${indicator}.${n}`)
 }
 
 export default function HooperPage() {
-  const { db, institutionId, lang, t, mutate, toast, canDo } = useApp()
+  const { db, institutionId, lang, t, mutate, toast, canDo, selectedYearId } = useApp()
   const canWrite = canDo('hooper.write')
   const students = listStudents(db, institutionId)
   const [studentId, setStudentId] = useState(students[0]?.id || '')
@@ -71,9 +67,100 @@ export default function HooperPage() {
     else toast(t('hooper.invalid'), 'error')
   }
 
+  const exportHooper = async format => {
+    const institution = (db.institutions || []).find(i => i.id === institutionId)
+    const year = (db.trainingYears || []).find(y => y.id === selectedYearId)
+    const section = student ? (db.sections || []).find(s => s.id === student.sectionId) : null
+    const def = hooperExportDefinition({
+      db,
+      lang,
+      institutionId,
+      institution: institution ? (lang === 'ar' ? institution.nameAr : institution.nameFr) : '',
+      year: year?.label || year?.name || '',
+      sectionId: section?.id || null,
+      studentId: student?.id || null,
+      trainingYearId: selectedYearId || null,
+      filters: student ? [`${t('common.student')}: ${studentName(student, lang)}`] : []
+    })
+    await downloadExport(def, format)
+  }
+
   return (
     <div className="page">
-      <PageHeader title={t('hooper.title')} subtitle={t('hooper.subtitle')} />
+      <PageHeader
+        title={t('hooper.title')}
+        subtitle={t('hooper.subtitle')}
+        actions={canDo('reports.export') ? (
+          <ExportMenu
+            formats={['xlsx', 'csv', 'pdf', 'docx']}
+            onExport={exportHooper}
+            disabled={(db.hooper || []).length === 0}
+            disabledReason={(db.hooper || []).length === 0 ? t('common.noData') : ''}
+          />
+        ) : null}
+      />
+
+      <Card title={t('hooper.guideTitle')} subtitle={t('hooper.guideSubtitle')}>
+        <details>
+          <summary><strong>{t('hooper.definitionTitle')}</strong></summary>
+          <div className="form-stack" style={{ marginTop: 12 }}>
+            <p>{t('hooper.definitionBody')}</p>
+            <p><strong>{t('hooper.definitionIndicators')}</strong></p>
+            <ul>
+              {INDICATORS.map(([key, label, descKey]) => (
+                <li key={key}><strong>{t(label)}:</strong> {t(descKey)}</li>
+              ))}
+            </ul>
+            <p>{t('hooper.selectPrompt')}</p>
+
+            <div className="table-wrap">
+              <table className="data-table compact">
+                <thead>
+                  <tr>
+                    <th>{t('hooper.scoreLabel')}</th>
+                    {INDICATORS.map(([key, label]) => <th key={key}>{t(label)}</th>)}
+                  </tr>
+                </thead>
+                <tbody>
+                  {LEVELS.map(level => (
+                    <tr key={level}>
+                      <td><strong>{level}</strong></td>
+                      {INDICATORS.map(([key]) => <td key={key}>{t(`hooper.${key}.${level}`)}</td>)}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div>
+              <p><strong>{t('hooper.totalTitle')}</strong></p>
+              <p>{t('hooper.totalExplain')}</p>
+              <ul>
+                <li>{t('hooper.totalIndicators')}</li>
+                <li>{t('hooper.totalMin')}</li>
+                <li>{t('hooper.totalMax')}</li>
+                <li>{t('hooper.totalMinAll')}</li>
+                <li>{t('hooper.totalMaxAll')}</li>
+              </ul>
+              <div className="table-wrap">
+                <table className="data-table compact">
+                  <thead>
+                    <tr><th>{t('hooper.total')}</th><th>{t('hooper.classification')}</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr><td>4 – 7.9</td><td>{t('hooper.excellent')}</td></tr>
+                    <tr><td>8 – 15.9</td><td>{t('hooper.good')}</td></tr>
+                    <tr><td>16 – 19.9</td><td>{t('hooper.moderate')}</td></tr>
+                    <tr><td>20 – 23.9</td><td>{t('hooper.poor')}</td></tr>
+                    <tr><td>24 – 28</td><td>{t('hooper.very_poor')}</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <InlineNote tone="warning">{t('hooper.interpretationNote')}</InlineNote>
+            </div>
+          </div>
+        </details>
+      </Card>
 
       <InlineNote>{t('hooper.scaleNote')} — {t('hooper.indicatorHelp')}</InlineNote>
 
@@ -89,13 +176,12 @@ export default function HooperPage() {
               <Input type="date" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} />
             </Field>
             {INDICATORS.map(([key, label]) => (
-              <Field key={key} label={t(label)} hint={descriptorText(key, form[key], t)}>
+              <Field key={key} label={t(label)} hint={`${form[key]} — ${levelDescription(key, form[key], t)}`}>
                 <Select value={form[key]} onChange={e => setForm({ ...form, [key]: e.target.value })}>
-                  {[1, 2, 3, 4, 5, 6, 7].map(level => <option key={level} value={level}>{level}</option>)}
+                  {LEVELS.map(level => (
+                    <option key={level} value={level}>{level} — {t(`hooper.${key}.${level}`)}</option>
+                  ))}
                 </Select>
-                {key === 'pain' && Number(form.pain) === 7 ? (
-                  <Badge tone="danger">{t('hooper.very_severe')}</Badge>
-                ) : null}
               </Field>
             ))}
             <div className="inline-summary">
@@ -140,8 +226,7 @@ export default function HooperPage() {
                       ['stress', record.stress]
                     ].map(([key, value]) => (
                       <td key={key}>
-                        {value}<br /><small>{descriptorText(key, value, t)}</small>
-                        {key === 'pain' && Number(value) === 7 ? <><br /><Badge tone="danger">{t('hooper.very_severe')}</Badge></> : null}
+                        {value}<br /><small>{levelDescription(key, value, t)}</small>
                       </td>
                     ))}
                     <td><strong>{record.total}</strong></td>

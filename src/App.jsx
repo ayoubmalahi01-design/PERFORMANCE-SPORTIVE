@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react'
 import {
   Activity, ArrowLeftRight, BarChart3, Bell, BookOpen, Building2, CalendarCheck, ClipboardCheck, ClipboardList,
-  Dumbbell, FileText, HeartPulse, LayoutDashboard, LogOut, Menu, MessageSquare,
+  Dumbbell, FileText, HeartPulse, LayoutDashboard, LogOut, Mail, Menu, MessageSquare,
   NotebookPen, Ruler, ScrollText, Settings, ShieldCheck, TrendingUp, Users, X
 } from 'lucide-react'
 import { useApp } from './context/AppContext.jsx'
@@ -22,7 +22,10 @@ import ResultsPage from './pages/ResultsPage.jsx'
 import BulkEntryPage from './pages/BulkEntryPage.jsx'
 import BarmePage from './pages/BarmePage.jsx'
 import AnalysisPage from './pages/AnalysisPage.jsx'
-import ComparisonPage from './pages/ComparisonPage.jsx'
+
+function ComparisonRoute() {
+  return <AnalysisPage initialSection="comparison" />
+}
 import YearsPage from './pages/YearsPage.jsx'
 import HooperPage from './pages/HooperPage.jsx'
 import MeasurementsPage from './pages/MeasurementsPage.jsx'
@@ -31,6 +34,7 @@ import ProgramsPage from './pages/ProgramsPage.jsx'
 import ReportsPage from './pages/ReportsPage.jsx'
 import AuditPage from './pages/AuditPage.jsx'
 import SettingsPage from './pages/SettingsPage.jsx'
+import PlatformInvitationsPage from './pages/PlatformInvitationsPage.jsx'
 import NotebookPage from './pages/NotebookPage.jsx'
 
 // `visible` is a UI concern only; every mutation is independently checked in
@@ -72,6 +76,7 @@ const NAV_GROUPS = [
     items: [
       { page: 'conversations', label: 'nav.conversations', icon: MessageSquare, visible: (user, scope) => Boolean(scope.institutionId) && !can(user, 'notebook.write') },
       { page: 'notebook', label: 'notebook.nav', icon: NotebookPen, visible: user => can(user, 'notebook.write') },
+      { page: 'platformInvitations', label: 'invitations.platformTitle', icon: Mail, visible: user => user.role === 'platform_owner' },
       { page: 'settings', label: 'nav.settings', icon: Settings, visible: (user, scope) => user.role === 'platform_owner' || (Boolean(scope.institutionId) && user.role !== 'coach') }
     ]
   }
@@ -86,7 +91,7 @@ const PAGES = {
   tests: TestsPage,
   results: ResultsPage,
   analysis: AnalysisPage,
-  comparison: ComparisonPage,
+  comparison: ComparisonRoute,
   bulk: BulkEntryPage,
   barme: BarmePage,
   years: YearsPage,
@@ -97,6 +102,7 @@ const PAGES = {
   reports: ReportsPage,
   audit: AuditPage,
   settings: SettingsPage,
+  platformInvitations: PlatformInvitationsPage,
   notebook: NotebookPage
 }
 
@@ -163,7 +169,7 @@ export default function App() {
     <div className={`app-shell ${menuOpen ? 'menu-open' : ''}`}>
       <aside className="sidebar" id="app-sidebar">
         <div className="sidebar-brand">
-          <span className="brand-mark small"><Activity size={20} /></span>
+          <span className="brand-mark small"><img src="/icon-192.png" alt="" aria-hidden="true" className="brand-mark-img" /></span>
           <div>
             <strong>{t('app.name')}</strong>
             <small>{t('app.tagline')}</small>

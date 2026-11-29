@@ -294,6 +294,10 @@ export async function buildSeed() {
     { id: 'inst-main', nameAr: 'المؤسسة الرياضية النموذجية', nameFr: 'Institution Sportive Modèle', nameEn: 'Model Sport Institution', code: 'MAIN', createdAt: nowISO() },
     { id: 'inst-second', nameAr: 'مؤسسة النخبة', nameFr: 'Institution Élite', nameEn: 'Elite Institution', code: 'ELITE', createdAt: nowISO() }
   ]
+  // Local demo owner sees the whole platform directory, exactly like the
+  // server-side Platform Owner visibility introduced by migration 0018.
+  // `institutionAccess` stays explicit; browsing must not become a write grant.
+  users[0].knownInstitutionIds = institutions.map(item => item.id)
 
   // Demo history is explicitly stamped with its training year. This is not a
   // migration of unknown legacy data: real legacy records stay unassigned.
@@ -455,7 +459,7 @@ export async function buildSeed() {
   const attendance = [
     { id: uid('att'), institutionId: 'inst-main', trainingYearId: seedYearFor('inst-main'), studentId: 'st-1', date: today, status: 'present', absenceReason: null, minutesLate: 0, sectionId: 'sec-1', recordedBy: 'u-coach', coachName: 'المدرب سمير', createdAt: nowISO() },
     { id: uid('att'), institutionId: 'inst-main', trainingYearId: seedYearFor('inst-main'), studentId: 'st-2', date: today, status: 'present', absenceReason: null, minutesLate: 0, sectionId: 'sec-1', recordedBy: 'u-coach', coachName: 'المدرب سمير', createdAt: nowISO() },
-    { id: uid('att'), institutionId: 'inst-main', trainingYearId: seedYearFor('inst-main'), studentId: 'st-3', date: today, status: 'absent', absenceReason: 'ordinary', minutesLate: 0, sectionId: 'sec-2', recordedBy: 'u-coach', coachName: 'المدرب سمير', createdAt: nowISO() },
+    { id: uid('att'), institutionId: 'inst-main', trainingYearId: seedYearFor('inst-main'), studentId: 'st-3', date: today, status: 'absent', absenceReason: 'permission', minutesLate: 0, sectionId: 'sec-2', recordedBy: 'u-coach', coachName: 'المدرب سمير', createdAt: nowISO() },
     { id: uid('att'), institutionId: 'inst-main', trainingYearId: seedYearFor('inst-main'), studentId: 'st-4', date: today, status: 'present', absenceReason: null, minutesLate: 0, sectionId: 'sec-1', recordedBy: 'u-coach', coachName: 'المدرب سمير', createdAt: nowISO() },
     { id: uid('att'), institutionId: 'inst-main', trainingYearId: seedYearFor('inst-main'), studentId: 'st-5', date: today, status: 'late', absenceReason: null, minutesLate: 10, sectionId: 'sec-2', recordedBy: 'u-coach', coachName: 'المدرب سمير', createdAt: nowISO() },
     { id: uid('att'), institutionId: 'inst-main', trainingYearId: seedYearFor('inst-main'), studentId: 'st-6', date: today, status: 'absent', absenceReason: 'permission', minutesLate: 0, sectionId: 'sec-2', recordedBy: 'u-coach', coachName: 'المدرب سمير', createdAt: nowISO() }
@@ -879,10 +883,22 @@ function supervisorApprovalAllowed(actor) {
   return isMembershipActive(actor) && isPlatformSupervisor(actor) && can(actor, 'platform.users.write')
 }
 
+function findMembershipUser(db, membershipId) {
+  const id = String(membershipId || '').trim()
+  if (!id) return null
+  // Strict contract: approval/rejection is keyed by membershipId.
+  // Local-only records may not carry a separate membershipId; in that case the
+  // record id is the membership identity (no cross-id fallback when membershipId exists).
+  return (db.users || []).find(item => {
+    if (item.membershipId) return String(item.membershipId) === id
+    return String(item.id) === id
+  }) || null
+}
+
 /** Only the Platform Owner may grant final institution membership. */
-export function approveMembership(db, actor, userId) {
+export function approveMembership(db, actor, membershipOrUserId) {
   if (!supervisorApprovalAllowed(actor)) return { ok: false, error: 'forbidden' }
-  const user = (db.users || []).find(item => item.id === userId)
+  const user = findMembershipUser(db, membershipOrUserId)
   if (!user || user.membershipStatus !== 'pending') return { ok: false, error: 'invalid_state' }
   const oldValue = { membershipStatus: user.membershipStatus }
   user.membershipStatus = 'active'
@@ -899,9 +915,9 @@ export function approveMembership(db, actor, userId) {
   return { ok: true, user }
 }
 
-export function rejectMembership(db, actor, userId, reason = '') {
+export function rejectMembership(db, actor, membershipOrUserId, reason = '') {
   if (!supervisorApprovalAllowed(actor)) return { ok: false, error: 'forbidden' }
-  const user = (db.users || []).find(item => item.id === userId)
+  const user = findMembershipUser(db, membershipOrUserId)
   if (!user || user.membershipStatus !== 'pending') return { ok: false, error: 'invalid_state' }
   const oldValue = { membershipStatus: user.membershipStatus }
   user.membershipStatus = 'rejected'
@@ -2429,7 +2445,10 @@ export function saveBarmeAsNewVersion(db, actor, sourceId, rows) {
 // Attendance, sessions, rehabilitation
 // ---------------------------------------------------------------------------
 
-export const ABSENCE_REASONS = ['ordinary', 'permission', 'exempt', 'duty']
+// New entries: exactly these four reasons. Legacy 'ordinary' records remain stored/readable but are not selectable.
+export const ABSENCE_REASONS = ['permission', 'duty', 'maladie', 'exempt']
+export const LEGACY_ABSENCE_REASONS = ['ordinary']
+export const ALL_ABSENCE_REASONS = [...ABSENCE_REASONS, ...LEGACY_ABSENCE_REASONS]
 
 export function saveAttendance(db, actor, { date, sectionId, records, trainingYearId = null }) {
   if (!can(actor, 'attendance.write')) return { ok: false, error: 'forbidden' }
@@ -2442,20 +2461,47 @@ export function saveAttendance(db, actor, { date, sectionId, records, trainingYe
   if (!resolvedYear.ok) return { ok: false, error: resolvedYear.error }
   const yearId = resolvedYear.yearId
 
-  let saved = 0
+  // Validate the whole batch before writing anything. A late row without a
+  // positive whole number of minutes must never be silently converted to 0 or
+  // saved as a partial batch.
+  const prepared = []
   for (const rec of records) {
     const student = studentById(db, rec.studentId, actor)
     if (!student || student.institutionId !== institutionId || student.sectionId !== sectionId) continue
-    if (!['present', 'absent', 'late'].includes(rec.status)) continue
-    if (rec.status === 'absent' && rec.absenceReason && !ABSENCE_REASONS.includes(rec.absenceReason)) continue
-    const minutesLate = rec.status === 'late' ? Math.max(0, parseNumber(rec.minutesLate) || 0) : 0
+    if (!['present', 'absent', 'late'].includes(rec.status)) return { ok: false, error: 'status' }
+
     const existing = db.attendance.find(
       a => a.studentId === student.id && a.date === date && a.trainingYearId === yearId
     )
+
+    let absenceReason = null
+    if (rec.status === 'absent') {
+      absenceReason = rec.absenceReason
+      const allowedLegacy = LEGACY_ABSENCE_REASONS.includes(absenceReason)
+        && existing?.status === 'absent'
+        && existing?.absenceReason === absenceReason
+      if (!ABSENCE_REASONS.includes(absenceReason) && !allowedLegacy) return { ok: false, error: 'absence_reason' }
+    }
+
+    let minutesLate = 0
+    if (rec.status === 'late') {
+      const value = parseNumber(rec.minutesLate)
+      if (!Number.isInteger(value) || value <= 0) return { ok: false, error: 'minutes_late' }
+      minutesLate = value
+    }
+
+    prepared.push({ student, status: rec.status, absenceReason, minutesLate, existing })
+  }
+
+  let saved = 0
+  for (const entry of prepared) {
+    const existing = entry.existing || db.attendance.find(
+      a => a.studentId === entry.student.id && a.date === date && a.trainingYearId === yearId
+    )
     const value = {
-      status: rec.status,
-      absenceReason: rec.status === 'absent' ? (rec.absenceReason || null) : null,
-      minutesLate,
+      status: entry.status,
+      absenceReason: entry.absenceReason,
+      minutesLate: entry.minutesLate,
       sectionId,
       trainingYearId: yearId,
       recordedBy: actor.id,
@@ -2468,7 +2514,7 @@ export function saveAttendance(db, actor, { date, sectionId, records, trainingYe
       db.attendance.push({
         id: uid('att'),
         institutionId,
-        studentId: student.id,
+        studentId: entry.student.id,
         date,
         ...value,
         createdAt: nowISO()
@@ -2481,7 +2527,7 @@ export function saveAttendance(db, actor, { date, sectionId, records, trainingYe
     action: 'attendance_save',
     entity: 'attendance',
     entityId: sectionId,
-    newValue: { date, sectionId, saved }
+    newValue: { date, sectionId, trainingYearId: yearId, saved }
   })
   return { ok: true, saved }
 }

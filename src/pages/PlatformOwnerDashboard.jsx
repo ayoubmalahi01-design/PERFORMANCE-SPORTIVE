@@ -77,6 +77,7 @@ export default function PlatformOwnerDashboard() {
       <Card title={t('platform.openSettings')} subtitle={t('platform.subtitle')}>
         <div className="toolbar">
           <Button icon={Settings} onClick={() => navigate('settings')}>{t('platform.openSettings')}</Button>
+          <Button icon={Mail} variant="secondary" onClick={() => navigate('platformInvitations')}>{t('platform.openInvitations')}</Button>
           <Button icon={ClipboardList} variant="secondary" onClick={() => navigate('audit')}>{t('platform.openAudit')}</Button>
         </div>
       </Card>

@@ -68,7 +68,7 @@ export function AppProvider({ children }) {
       return 'ar'
     }
   })
-  const [institutionOverride, setInstitutionOverride] = useState(null)
+  const [institutionOverride, setInstitutionOverrideState] = useState(null)
   const [selectedYearId, setSelectedYearId] = useState(null)
   const [route, setRoute] = useState(parseHash)
   const [toasts, setToasts] = useState([])
@@ -76,6 +76,14 @@ export function AppProvider({ children }) {
   const [institutionLoadError, setInstitutionLoadError] = useState(null)
   const toastId = useRef(0)
   const refreshRef = useRef(null)
+  const institutionOverrideRef = useRef(null)
+  const poScopeLoadedRef = useRef(undefined)
+
+  const setInstitutionOverride = useCallback(value => {
+    const next = value || null
+    institutionOverrideRef.current = next
+    setInstitutionOverrideState(next)
+  }, [])
 
   const refresh = useCallback(async () => {
     if (isProductionConfigurationError()) {
@@ -87,7 +95,7 @@ export function AppProvider({ children }) {
     }
     if (isSupabaseMode()) {
       try {
-        const snapshot = await loadSnapshot()
+        const snapshot = await loadSnapshot({ institutionId: institutionOverrideRef.current })
         setDb(snapshot.db)
         setUser(snapshot.user)
         setBackend(snapshot.status)
@@ -124,7 +132,7 @@ export function AppProvider({ children }) {
           setBackend({ ...verifyConfig(), mode: 'configuration_error', labelKey: 'settings.backendError', error: 'supabase_configuration_required' })
           setInstitutionLoadError('supabase_configuration_required')
         } else if (isSupabaseMode()) {
-          let snapshot = await loadSnapshot()
+          let snapshot = await loadSnapshot({ institutionId: institutionOverrideRef.current })
           if (cancelled) return
           // A confirmed invitation link carries ?invite=<token>. Supabase Auth
           // establishes the session from the URL; we then redeem the token.
@@ -132,7 +140,7 @@ export function AppProvider({ children }) {
             const inviteParam = new URLSearchParams(window.location.search).get('invite')
             if (inviteParam && snapshot.user) {
               await acceptExistingSessionInvitation(inviteParam)
-              snapshot = await loadSnapshot()
+              snapshot = await loadSnapshot({ institutionId: institutionOverrideRef.current })
             }
           } catch (error) {
             // Already redeemed, expired or invalid: loadSnapshot remains
@@ -234,7 +242,7 @@ export function AppProvider({ children }) {
     if (isSupabaseMode()) {
       try {
         await signInWithPassword(email, password)
-        const snapshot = await loadSnapshot()
+        const snapshot = await loadSnapshot({ institutionId: institutionOverrideRef.current })
         const active = snapshot.user?.membershipStatus === 'active'
         setDb(snapshot.db)
         setUser(snapshot.user)
@@ -272,7 +280,7 @@ export function AppProvider({ children }) {
           ? await signUpAndAcceptInvitation(email, password, token)
           : await acceptExistingSessionInvitation(token)
         if (result?.needsEmailConfirmation) return { ok: false, error: 'email_confirmation_required' }
-        const snapshot = await loadSnapshot()
+        const snapshot = await loadSnapshot({ institutionId: institutionOverrideRef.current })
         setDb(snapshot.db)
         setUser(snapshot.user)
         setBackend(snapshot.status)
@@ -310,7 +318,7 @@ export function AppProvider({ children }) {
       } catch (error) {
         console.error('Supabase sign-out failed:', error)
       }
-      const snapshot = await loadSnapshot().catch(() => ({ db: null, user: null, status: verifyConfig() }))
+      const snapshot = await loadSnapshot({ institutionId: institutionOverrideRef.current }).catch(() => ({ db: null, user: null, status: verifyConfig() }))
       setDb(snapshot.db)
       setUser(null)
       setBackend(snapshot.status)
@@ -341,7 +349,7 @@ export function AppProvider({ children }) {
     if (result && result.ok === false) return result
     try {
       if (isSupabaseMode()) {
-        const snapshot = await persistMutations(draft, current)
+        const snapshot = await persistMutations(draft, current, { institutionId: institutionOverrideRef.current })
         setDb(snapshot.db)
         setUser(snapshot.user)
         setBackend(snapshot.status)
@@ -366,7 +374,9 @@ export function AppProvider({ children }) {
     if (isSupabaseMode()) {
       try {
         const institution = await createInstitutionRemote(db, user, data)
-        const snapshot = await loadSnapshot()
+        institutionOverrideRef.current = institution.id
+        poScopeLoadedRef.current = institution.id
+        const snapshot = await loadSnapshot({ institutionId: institution.id })
         if (snapshot.db) setDb(snapshot.db)
         if (snapshot.user) setUser(snapshot.user)
         setBackend(snapshot.status)
@@ -464,9 +474,9 @@ export function AppProvider({ children }) {
   const effectiveYearId = selectedYearId || defaultYear?.id || null
   const visibleInstitutions = useMemo(() => {
     if (!db) return []
-    if (isPlatformOwner(user)) return db.institutions || []
-    return visibleInstitutionIds(user)
-      .map(id => db.institutions.find(i => i.id === id))
+    const institutions = db.institutions || []
+    return visibleInstitutionIds(user, institutions)
+      .map(id => institutions.find(i => i.id === id))
       .filter(Boolean)
   }, [db, user])
 
@@ -477,6 +487,20 @@ export function AppProvider({ children }) {
     const same = known.length === current.length && known.every(id => current.includes(id))
     if (!same) setUser(currentUser => (currentUser ? { ...currentUser, knownInstitutionIds: known } : currentUser))
   }, [db, user])
+
+  useEffect(() => {
+    if (!ready || !isSupabaseMode()) return
+    if (user?.role !== 'platform_owner') {
+      poScopeLoadedRef.current = undefined
+      return
+    }
+    const scope = institutionOverride || null
+    if (poScopeLoadedRef.current === scope) return
+    const firstLoad = poScopeLoadedRef.current === undefined
+    poScopeLoadedRef.current = scope
+    if (firstLoad) return
+    refreshRef.current?.()?.catch(error => console.error('PO scope refresh failed:', error))
+  }, [institutionOverride, ready, user?.role])
 
   const value = useMemo(() => ({
     ready,
